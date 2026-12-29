@@ -1,0 +1,80 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fonekstra"
+version = "0.1.0"
+description = "Local-first Turkish investment fund multi-portfolio tracker, FIFO tax/net P&L engine, 5-way benchmarks, X-Ray, IPS strategy, and unified MCP server built on fon-mcp."
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "Serhat Mutlu Durmaz", email = "serhat.md@gmail.com" }]
+keywords = [
+    "fonekstra",
+    "fon-mcp",
+    "tefas",
+    "kap",
+    "yatirim-fonu",
+    "portfolio-tracker",
+    "fifo",
+    "stopaj",
+    "mcp",
+    "model-context-protocol",
+    "turkish-finance",
+    "turkey",
+    "sqlite",
+    "duckdb",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Topic :: Office/Business :: Financial :: Investment",
+    "Typing :: Typed",
+]
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    "fon-mcp>=0.3.0",
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "httpx>=0.27",
+    "uvicorn>=0.30",
+    "tzdata>=2024.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "ruff>=0.4",
+]
+
+[project.scripts]
+fonekstra = "fonekstra.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fonekstra"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

@@ -1,0 +1,18 @@
+# Fonekstra yerel yapılandırma örneği
+# Öncelik sırası: FONEKSTRA_* ortam değişkenleri -> ./fonekstra.toml -> ~/.fonekstra/config.toml -> varsayılanlar
+
+portfolio_db = "~/.fonekstra/portfolio.sqlite"
+market_db = "~/.fonekstra/market.duckdb"
+attachments_dir = "~/.fonekstra/attachments"
+
+host = "127.0.0.1"
+port = 8780
+
+# İlk kurulumda geriye dönük fiyat backfill süresi (gün)
+sync_backfill_days = 365
+
+# Opsiyonel TCMB EVDS API anahtarı (boş bırakılırsa anahtarsız resmi TCMB TÜFE tablosu + CSV güncelleme kullanılır)
+evds_api_key = ""
+
+# Otomatik kural bulunamazsa kullanılacak varsayılan stopaj oranı (%)
+default_tax_rate_pct = 17.5
