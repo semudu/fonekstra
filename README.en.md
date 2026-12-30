@@ -36,6 +36,14 @@ curl -fsSL https://raw.githubusercontent.com/semudu/fonekstra/main/install/insta
 irm https://raw.githubusercontent.com/semudu/fonekstra/main/install/install.ps1 | iex
 ```
 
+## Open-Source Ecosystem
+
+Built on top of three standalone open-source Python packages:
+
+- **[`fon-mcp`](https://github.com/semudu/fon-mcp)** — Local DuckDB market warehouse, background catch-up sync, KAP PDF parser, and 34-tool core MCP server.
+- **[`tefas-client`](https://github.com/semudu/tefas-client)** — Python client for public TEFAS / BEFAS prices, asset allocations, risk levels, and settlement details.
+- **[`kap-client`](https://github.com/semudu/kap-client)** — Python client for public KAP fund profiles, disclosures, portfolio managers, and PDR attachments.
+
 ## Legal & License
 
 Not investment advice. No market data is hosted or redistributed; all public data is fetched directly by the user's device from official sources. Licensed under the [MIT License](LICENSE).

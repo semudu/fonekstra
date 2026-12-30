@@ -164,6 +164,18 @@ uv run fonekstra open
 
 ---
 
+## Açık Kaynak Ekosistemi & Altyapı
+
+`fonekstra`, aynı açık kaynak ekosistemindeki üç bağımsız Python paketi üzerine inşa edilmiştir:
+
+| Paket | Rolü |
+|---|---|
+| **[`fon-mcp`](https://github.com/semudu/fon-mcp)** | Yerel DuckDB piyasa veri ambarı, arka plan senkronizasyon motoru, KAP PDF ayrıştırıcı ve 34 araçlı çekirdek MCP sunucusu. |
+| **[`tefas-client`](https://github.com/semudu/tefas-client)** | Kamuya açık TEFAS / BEFAS fon fiyatları, varlık dağılımları, risk değeri ve valör bilgileri için Python istemcisi. |
+| **[`kap-client`](https://github.com/semudu/kap-client)** | Kamuya açık KAP fon profilleri, bildirimleri, portföy yöneticileri ve Portföy Dağılım Raporu (PDR) ekleri için Python istemcisi. |
+
+---
+
 ## Hukuki Çerçeve, Veri Kaynakları & Sorumlu Kullanım
 
 `fonekstra` tamamen şeffaf, bağımsız ve ticari olmayan bir açık kaynak yazılımıdır:
