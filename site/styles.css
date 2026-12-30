@@ -716,6 +716,64 @@ a {
   text-align: center;
 }
 
+/* Legal Transparency Panel */
+.legal-panel {
+  margin-top: 32px;
+  padding: 28px 30px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--border-strong);
+}
+
+.legal-panel-head {
+  margin-bottom: 20px;
+}
+
+.legal-panel-head h3 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.legal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px 24px;
+}
+
+.legal-item h4 {
+  margin: 0 0 6px;
+  font-size: 14.5px;
+  color: var(--fg);
+}
+
+.legal-item p {
+  margin: 0;
+  font-size: 13.2px;
+  color: var(--fg-muted);
+}
+
+.legal-foot {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--fg-subtle);
+}
+
+.legal-link {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.legal-link:hover {
+  text-decoration: underline;
+}
+
 /* Install Cards */
 .install-grid {
   display: grid;
@@ -906,6 +964,7 @@ a {
   .stats-strip { grid-template-columns: repeat(2, 1fr); }
   .bento-grid,
   .install-grid,
+  .legal-grid,
   .mcp-layout { grid-template-columns: 1fr; }
   .arch-flow { grid-template-columns: 1fr; }
   .arch-arrow { transform: rotate(90deg); }

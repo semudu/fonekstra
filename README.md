@@ -164,6 +164,18 @@ uv run fonekstra open
 
 ---
 
-## Yasal Uyarı & Lisans
+## Hukuki Çerçeve, Veri Kaynakları & Sorumlu Kullanım
 
-`fonekstra` **yatırım tavsiyesi vermez**; gösterilen tüm getiri, skor ve stopaj hesaplamaları bilgilendirme amaçlı tahminlerdir ([DISCLAIMER.md](DISCLAIMER.md)). [MIT Lisansı](LICENSE) altında açık kaynak olarak sunulmaktadır.
+`fonekstra` tamamen şeffaf, bağımsız ve ticari olmayan bir açık kaynak yazılımıdır:
+
+- **Gayriresmi veya Yetkisiz Erişim Yoktur:** Hiçbir kapalı/ücretli sisteme erişilmez ve hiçbir erişim kontrolü aşılmaz. Uygulama yalnızca herkesin tarayıcısından erişebildiği kamuya açık resmi kaynaklardan (`tefas.gov.tr`, `kap.org.tr`, `tcmb.gov.tr`) kullanıcının kendi cihazı üzerinden bilgi okur.
+- **Piyasa Verisi Barındırılmaz ve Dağıtılmaz (FSEK 5846):** Bu depo, web sitesi, kurulum paketleri ve geliştiriciler hiçbir piyasa verisi barındırmaz, paketlemez, satmaz veya dağıtmaz. Her kullanıcı veriyi yalnızca kendi kişisel kullanımı için kendi diskine çeker; yerel yedekleme özelliği yalnızca kişinin kendi cihazları arasında veri taşıması içindir.
+- **Kaynaklara Saygılı ve Sınırlandırılmış Erişim:** Kaynak sunuculara yük oluşturmamak için tüm istekler merkezi hız sınırlayıcıdan (TEFAS en az `10,5 sn`, KAP en az `1,0 sn` aralık) geçer; agresif paralel tarama yapılmaz, yerel DuckDB önbelleği esas alınır ve yalnızca eksik veriler artımlı olarak çekilir.
+- **%100 Kişisel & Sıfır Telemetri (KVKK 6698):** Hiçbir kişisel veri, işlem kaydı veya kullanım istatistiği dış sunuculara gönderilmez; isteğe bağlı olarak kişisel veritabanı cihazda `AES-256-GCM` ile şifrelenebilir.
+- **Yatırım Tavsiyesi Değildir (SPKn 6362) & Kurumsal Bağ Yoktur:** Gösterilen tüm getiri, puan, X-Ray ve stopaj hesaplamaları bilgilendirme amaçlı kişisel tahminlerdir. Takasbank, TEFAS, MKK, KAP, Borsa İstanbul, TCMB veya SPK ile hiçbir resmi bağ, ortaklık veya onay yoktur.
+
+Ayrıntılı metinler: [DISCLAIMER.md](DISCLAIMER.md) · [PRIVACY.md](PRIVACY.md) · [SECURITY.md](SECURITY.md)
+
+## Lisans
+
+Bu proje [MIT Lisansı](LICENSE) altında, "OLDUĞU GİBİ" (*AS IS*) hiçbir garanti verilmeksizin açık kaynak olarak sunulmaktadır.
