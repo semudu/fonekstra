@@ -1,0 +1,531 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>fonekstra — %100 Yerel, Açık Kaynak ve Yapay Zekâ (MCP) Entegreli Fon Platformu</title>
+    <meta
+      name="description"
+      content="TEFAS, BEFAS ve KAP verilerini kendi bilgisayarında işleyen, FIFO stopaj, dolaylı X-Ray, 6'lı kıyaslama ve 70 araçlı yerel MCP sunucusu sunan açık kaynak yatırım fonu uygulaması."
+    />
+    <meta property="og:title" content="fonekstra — Yerel Yatırım Fonu Portföy & X-Ray Platformu" />
+    <meta
+      property="og:description"
+      content="%100 yerel, sıfır telemetri, AES-256-GCM şifreleme, 70 araçlı yapay zekâ (MCP) sunucusu. Windows, macOS ve Linux için ücretsiz açık kaynak."
+    />
+    <meta property="og:image" content="docs/screenshots/dashboard.png" />
+    <meta property="og:type" content="website" />
+    <link rel="icon" type="image/svg+xml" href="docs/logo.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="ambient-glow" aria-hidden="true"></div>
+
+    <!-- Sticky Glass Header -->
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="#" class="brand">
+          <img src="docs/logo.svg" alt="fonekstra" width="34" height="34" />
+          <span>
+            <strong>fonekstra</strong>
+            <small>Açık Kaynak · Yerel</small>
+          </span>
+        </a>
+
+        <nav class="nav-links" aria-label="Ana gezinme">
+          <a href="#ekranlar">Ekranlar</a>
+          <a href="#ozellikler">Özellikler</a>
+          <a href="#mcp">Yapay Zekâ (MCP)</a>
+          <a href="#gizlilik">Gizlilik</a>
+          <a href="#kurulum">Kurulum</a>
+        </nav>
+
+        <div class="header-actions">
+          <a
+            href="https://github.com/semudu/fonekstra"
+            target="_blank"
+            rel="noreferrer"
+            class="btn btn-ghost"
+          >
+            GitHub
+          </a>
+          <a href="#kurulum" class="btn btn-primary">Ücretsiz İndir</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- Hero -->
+      <section class="hero">
+        <div class="container">
+          <div class="hero-copy">
+            <div class="pill-badge">
+              <span class="dot"></span>
+              <span>MIT Açık Kaynak · %100 Yerel · 70 MCP Aracı · Sıfır Telemetri</span>
+            </div>
+            <h1>
+              Yatırım fonlarının <span class="gradient-text">röntgenini çek.</span><br />
+              Kendi bilgisayarında, yapay zekâyla.
+            </h1>
+            <p class="hero-sub">
+              <strong>fonekstra</strong>; TEFAS, BEFAS ve KAP verilerini doğrudan kendi diskinde
+              işleyen, lot bazlı FIFO stopaj, dolaylı sektör/enstrüman X-Ray ve 70 araçlı yerel
+              <strong>MCP sunucusu</strong> sunan modern masaüstü uygulamasıdır.
+            </p>
+
+            <div class="hero-ctas">
+              <a
+                id="hero-download-btn"
+                href="https://github.com/semudu/fonekstra/releases/latest"
+                target="_blank"
+                rel="noreferrer"
+                class="btn btn-primary btn-lg"
+              >
+                <span id="hero-download-label">En Güncel Sürümü İndir</span>
+              </a>
+              <a href="#ekranlar" class="btn btn-secondary btn-lg">Ekranları İncele</a>
+            </div>
+
+            <div class="hero-meta">
+              <span>Windows 10/11 (.exe)</span>
+              <span>·</span>
+              <span>macOS (.dmg)</span>
+              <span>·</span>
+              <span>Linux (.deb / .tar.gz)</span>
+              <span>·</span>
+              <span>Terminalsiz Kurulum</span>
+            </div>
+          </div>
+
+          <div class="hero-frame">
+            <div class="window-bar">
+              <span class="wdot r"></span>
+              <span class="wdot y"></span>
+              <span class="wdot g"></span>
+              <span class="window-title">fonekstra — Portföyüm · 127.0.0.1:8780</span>
+              <span class="window-pill">MCP Aktif</span>
+            </div>
+            <img
+              src="docs/screenshots/dashboard.png"
+              alt="fonekstra Portföy Genel Bakış ekran görüntüsü"
+              class="hero-img zoomable"
+              data-caption="Portföy Genel Bakış — TWR, XIRR, FIFO Net/Brüt K/Z ve 6'lı Kıyaslama (Sentetik Örnek Portföy)"
+            />
+          </div>
+
+          <!-- Key Trust Numbers -->
+          <div class="stats-strip">
+            <div class="stat-item">
+              <strong>2.400+</strong>
+              <span>Aktif TEFAS &amp; BEFAS fonu</span>
+            </div>
+            <div class="stat-item">
+              <strong>70 Araç</strong>
+              <span>Birleşik yerel MCP sunucusu</span>
+            </div>
+            <div class="stat-item">
+              <strong>&lt;60 ms</strong>
+              <span>Yerel DuckDB + SQLite hızı</span>
+            </div>
+            <div class="stat-item">
+              <strong>0 Bayt</strong>
+              <span>Buluta gönderilen kişisel veri</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Interactive 9-Screen Gallery -->
+      <section id="ekranlar" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">Uygulamanın İçinden</span>
+            <h2>Sadece fiyat değil; içerik, risk, çakışma ve akış</h2>
+            <p>
+              Tüm ekran görüntüleri kişisel veriden tamamen arındırılmış sentetik
+              <em>Örnek Portföy</em> verisiyle çekilmiştir. Yakından görmek için görsele tıkla.
+            </p>
+          </div>
+
+          <div class="gallery-tabs" role="tablist" aria-label="Uygulama ekranları">
+            <button class="gtab active" data-shot="0" role="tab" aria-selected="true">
+              Genel Bakış
+            </button>
+            <button class="gtab" data-shot="1" role="tab" aria-selected="false">
+              Karne &amp; Skor
+            </button>
+            <button class="gtab" data-shot="2" role="tab" aria-selected="false">
+              Sektör &amp; X-Ray
+            </button>
+            <button class="gtab" data-shot="3" role="tab" aria-selected="false">
+              Fon Piyasası
+            </button>
+            <button class="gtab" data-shot="4" role="tab" aria-selected="false">
+              Fon Detayı
+            </button>
+            <button class="gtab" data-shot="5" role="tab" aria-selected="false">
+              KAP Portföy İçeriği
+            </button>
+            <button class="gtab" data-shot="6" role="tab" aria-selected="false">
+              Hızlı Arama (Ctrl+K)
+            </button>
+            <button class="gtab" data-shot="7" role="tab" aria-selected="false">
+              Sektör &amp; İçerik Keşfi
+            </button>
+            <button class="gtab" data-shot="8" role="tab" aria-selected="false">
+              Canlı Veri Akışı
+            </button>
+          </div>
+
+          <div class="gallery-stage">
+            <div class="gallery-info">
+              <h3 id="shot-title">Portföy Genel Bakış &amp; 6'lı Makro Kıyaslama</h3>
+              <p id="shot-desc">
+                Çoklu portföy, Brüt/Net stopaj geçişi, TWR &amp; XIRR metrikleri ve resmi TÜFE, TL
+                Mevduat, USD, EUR, Gram Altın, BIST 100 ile etkileşimli performans grafiği.
+              </p>
+              <div id="shot-tags" class="tag-row"></div>
+            </div>
+            <div class="gallery-frame">
+              <img
+                id="shot-img"
+                src="docs/screenshots/dashboard.png"
+                alt="fonekstra ekran görüntüsü"
+                class="zoomable"
+              />
+              <button type="button" id="shot-zoom-btn" class="zoom-hint">
+                Tam ekran büyüt ↗
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Bento Features -->
+      <section id="ozellikler" class="section section-alt">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">Neden fonekstra?</span>
+            <h2>Ticari sitelerin ötesinde, tamamen senin kontrolünde</h2>
+            <p>
+              Üyelik duvarı, reklam veya veri satışı yok. Her hesaplama, her skor bileşeni ve her
+              arka plan süreci şeffaf biçimde açık kaynak kodunda.
+            </p>
+          </div>
+
+          <div class="bento-grid">
+            <article class="bento-card">
+              <div class="bento-icon teal">₺</div>
+              <h3>FIFO Stopaj &amp; 6'lı Kıyaslama</h3>
+              <p>
+                Her alış lotunu tarih ve fon sınıfına göre izler. Satış anında Brüt Tutar, Tahmini
+                Stopaj ve <strong>Net Ele Geçecek Tutar</strong> anlık hesaplanır; portföyün TÜFE ve
+                TL Mevduat karşısındaki reel gücü ölçülür.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="bento-icon indigo">◈</div>
+              <h3>Dolaylı (Look-Through) X-Ray</h3>
+              <p>
+                KAP Portföy Dağılım Raporları ayrıştırılır; fon sepeti fonlarının içindeki alt
+                fonlara kadar inerek gerçek sektör, ülke, hisse, tahvil/eurobond kupon &amp; vade ve
+                fon çakışma oranlarını ortaya çıkarır.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="bento-icon sky">⌕</div>
+              <h3>Niyet Odaklı Hızlı &amp; Detaylı Arama</h3>
+              <p>
+                <code>Ctrl+K</code> ile <code>NVDA</code>, <code>THYAO</code> veya ISIN arattığında
+                önce enstrümanı, hemen altında onu taşıyan fonları ağırlık <code>%</code> ile
+                listeler. Sektör, ülke ve varlık türüne göre derin tarama sunar.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="bento-icon emerald">↻</div>
+              <h3>Sessiz Arka Plan &amp; Eksik Gün Tamamlama</h3>
+              <p>
+                Saat yanında sistem tepsisinde sessizce yaşar. Bilgisayarın günlerce kapalı kalsa
+                bile açıldığında eksik iş günlerini arka planda tamamlar; geçici PDF bırakmaz,
+                etkileşim anında önceliği sana verir.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="bento-icon amber">★</div>
+              <h3>Şeffaf Skor &amp; Yönetici Takibi</h3>
+              <p>
+                Kara kutu puan yok: 1–99 fon skoru Kategori Farkı, Risk-Ayarlı Verim ve Düşüş
+                Dayanımı olarak kırılır. Portföy yöneticilerinin tüm fon geçmişleri ve önemli KAP
+                bildirimleri anlık izlenir.
+              </p>
+            </article>
+
+            <article class="bento-card">
+              <div class="bento-icon rose">⚙</div>
+              <h3>Simülasyonlar &amp; Geri Test</h3>
+              <p>
+                <em>"O gün alsaydım?"</em>, Düzenli Yatırım (DCA), çoklu fon portföy geri testi
+                (Backtest), risk/getiri haritası ve korelasyon bazlı benzer fon keşfi çevrimdışı
+                hızda çalışır.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- AI / MCP Section -->
+      <section id="mcp" class="section">
+        <div class="container">
+          <div class="mcp-layout">
+            <div class="mcp-copy">
+              <span class="eyebrow">Yapay Zekâ (MCP) Entegrasyonu</span>
+              <h2>Portföyünü yapay zekâyla konuşarak yönet</h2>
+              <p>
+                fonekstra açık olduğu sürece yerel <code>http://127.0.0.1:8780/mcp</code> adresinde
+                <strong>70 araçlı</strong> birleşik MCP sunucusu çalışır. Kurulumda veya Ayarlar'dan
+                tek tıkla cihazındaki yapay zekâ araçlarına güvenle eklenir.
+              </p>
+
+              <div class="client-chips">
+                <span>Claude Desktop</span>
+                <span>Claude Code</span>
+                <span>Antigravity</span>
+                <span>OpenAI Codex</span>
+                <span>Cursor</span>
+                <span>Windsurf</span>
+                <span>VS Code</span>
+              </div>
+
+              <ul class="mcp-bullets">
+                <li>
+                  <strong>Akıllı Alış / Satış / Kapatma:</strong> Tutar söylediğinde günün veya
+                  seçilen tarihin TEFAS fiyatını çeker, tam pay adedini ve kalan küsüratı hesaplar.
+                </li>
+                <li>
+                  <strong>Derin Araştırma &amp; Kıyaslama:</strong> 2.400+ fon, KAP PDF içerikleri,
+                  yöneticiler, nakit akışları ve portföy karnesi doğrudan modele sunulur.
+                </li>
+                <li>
+                  <strong>Güvenli Erişim:</strong> Mevcut yapılandırmana dokunmadan yedek alır;
+                  istersen Bearer token ile koruma ekleyebilirsin.
+                </li>
+              </ul>
+            </div>
+
+            <div class="mcp-demo">
+              <div class="prompt-tabs">
+                <button class="ptab active" data-prompt="0">100 bin TL AFT al</button>
+                <button class="ptab" data-prompt="1">X-Ray &amp; Çakışma</button>
+                <button class="ptab" data-prompt="2">NVDA taşıyan fonlar</button>
+              </div>
+              <div class="terminal-box">
+                <div class="term-user">
+                  <span class="term-label">Sen</span>
+                  <p id="prompt-user">
+                    "100 bin TL'lik AFT al, kaç tam pay edildiğini ve kalan küsüratı söyle."
+                  </p>
+                </div>
+                <div class="term-tool">
+                  <span class="term-badge" id="prompt-tool">MCP → record_transaction</span>
+                  <pre id="prompt-json"></pre>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Privacy & Local-First Architecture -->
+      <section id="gizlilik" class="section section-alt">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">Mimari &amp; Gizlilik</span>
+            <h2>Bulut yok. Hesap yok. Piyasa verisi barındırma yok.</h2>
+            <p>
+              Kişisel portföyün ile kamuya açık piyasa önbelleği fiziksel olarak iki ayrı yerel
+              veritabanında tutulur.
+            </p>
+          </div>
+
+          <div class="arch-flow">
+            <div class="arch-node">
+              <span class="arch-step">1. Resmi Kamuya Açık Kaynaklar</span>
+              <h4>TEFAS · KAP · TCMB</h4>
+              <p>
+                Veriler doğrudan kendi cihazından resmi kamuya açık kaynaklardan hız limitlerine
+                saygılı biçimde çekilir.
+              </p>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">→</div>
+            <div class="arch-node arch-node-highlight">
+              <span class="arch-step">2. Senin Bilgisayarın (~/.fonekstra)</span>
+              <h4>portfolio.sqlite + market.duckdb</h4>
+              <p>
+                Kişisel kayıtların isteğe bağlı <strong>scrypt + AES-256-GCM</strong> şifrelemeyle
+                korunur; piyasa analitiği milisaniyeler içinde DuckDB'de çalışır.
+              </p>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">→</div>
+            <div class="arch-node">
+              <span class="arch-step">3. Yerel Arayüz &amp; MCP</span>
+              <h4>Masaüstü Penceresi + 70 MCP Aracı</h4>
+              <p>
+                Sadece <code>127.0.0.1</code> üzerinde dinler. Verin hiçbir geliştirici sunucusuna
+                veya üçüncü taraf analitik servisine gitmez.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Download / Installation -->
+      <section id="kurulum" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">Kurulum</span>
+            <h2>Terminalsiz, tek tıkla kur ve kullan</h2>
+            <p>
+              Tüm kurulum paketleri açık kaynak kodundan doğrudan GitHub Actions üzerinde derlenir
+              ve <code>SHA256SUMS.txt</code> ile doğrulanabilir.
+            </p>
+          </div>
+
+          <div class="install-grid">
+            <div class="install-card" data-os="windows">
+              <div class="os-badge">Windows 10 / 11 (64-bit)</div>
+              <h3>Windows Kurulum Sihirbazı</h3>
+              <p>
+                Yönetici izni istemez. Masaüstü kısayolu, açılışta arka plan servisi ve kurulu YZ
+                araçlarına otomatik MCP kaydı dahildir.
+              </p>
+              <a
+                href="https://github.com/semudu/fonekstra/releases/latest"
+                target="_blank"
+                rel="noreferrer"
+                class="btn btn-primary full"
+              >
+                Windows Setup (.exe) İndir
+              </a>
+            </div>
+
+            <div class="install-card" data-os="macos">
+              <div class="os-badge">macOS (Apple Silicon)</div>
+              <h3>macOS Uygulama Paketi</h3>
+              <p>
+                <code>.dmg</code> paketini açıp <strong>Fonekstra.app</strong>'i
+                <code>Applications</code> klasörüne sürükle. Menü çubuğunda sessizce çalışır.
+              </p>
+              <a
+                href="https://github.com/semudu/fonekstra/releases/latest"
+                target="_blank"
+                rel="noreferrer"
+                class="btn btn-primary full"
+              >
+                macOS Paketi (.dmg) İndir
+              </a>
+            </div>
+
+            <div class="install-card" data-os="linux">
+              <div class="os-badge">Linux (Ubuntu / Debian / Evrensel)</div>
+              <h3>Linux .deb &amp; Taşınabilir Paket</h3>
+              <p>
+                Ubuntu/Debian/Mint Yazılım Merkezi'nden çift tıkla kur veya diğer dağıtımlarda
+                <code>.tar.gz</code> ile çalıştır.
+              </p>
+              <a
+                href="https://github.com/semudu/fonekstra/releases/latest"
+                target="_blank"
+                rel="noreferrer"
+                class="btn btn-primary full"
+              >
+                Linux (.deb / .tar.gz) İndir
+              </a>
+            </div>
+          </div>
+
+          <div class="cli-box">
+            <div class="cli-head">
+              <span>Alternatif: Geliştiriciler için tek satır kurulum (<code>uv</code>)</span>
+              <div class="cli-tabs">
+                <button class="ctab active" data-cli="win">Windows (PowerShell)</button>
+                <button class="ctab" data-cli="unix">macOS / Linux</button>
+              </div>
+            </div>
+            <div class="cli-code-row">
+              <code id="cli-cmd"
+                >irm https://raw.githubusercontent.com/semudu/fonekstra/main/install/install.ps1 |
+                iex</code
+              >
+              <button type="button" id="cli-copy-btn" class="btn btn-ghost btn-sm">Kopyala</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img src="docs/logo.svg" alt="fonekstra" width="28" height="28" />
+          <div>
+            <strong>fonekstra</strong>
+            <p>
+              Bağımsız ve açık kaynaklı (MIT) proje. Yatırım tavsiyesi vermez; piyasa verisi
+              barındırmaz. TEFAS, KAP, Takasbank veya SPK ile resmi bağı yoktur.
+            </p>
+          </div>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/semudu/fonekstra" target="_blank" rel="noreferrer">GitHub</a>
+          <a href="https://github.com/semudu/fonekstra/releases" target="_blank" rel="noreferrer"
+            >Sürümler</a
+          >
+          <a
+            href="https://github.com/semudu/fonekstra/blob/main/DISCLAIMER.md"
+            target="_blank"
+            rel="noreferrer"
+            >Yasal Uyarı</a
+          >
+          <a
+            href="https://github.com/semudu/fonekstra/blob/main/PRIVACY.md"
+            target="_blank"
+            rel="noreferrer"
+            >Gizlilik</a
+          >
+          <a
+            href="https://github.com/semudu/fonekstra/blob/main/SECURITY.md"
+            target="_blank"
+            rel="noreferrer"
+            >Güvenlik</a
+          >
+          <a
+            href="https://github.com/semudu/fonekstra/blob/main/CONTRIBUTING.md"
+            target="_blank"
+            rel="noreferrer"
+            >Katkıda Bulun</a
+          >
+        </div>
+      </div>
+    </footer>
+
+    <!-- Lightbox Modal -->
+    <div id="lightbox" class="lightbox" hidden aria-modal="true" role="dialog">
+      <button type="button" id="lb-close" class="lb-close" aria-label="Kapat">✕</button>
+      <img id="lb-img" src="" alt="" />
+      <p id="lb-caption"></p>
+    </div>
+
+    <script src="app.js"></script>
+  </body>
+</html>
