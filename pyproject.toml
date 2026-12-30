@@ -47,6 +47,9 @@ dependencies = [
     "httpx>=0.27",
     "uvicorn>=0.30",
     "tzdata>=2024.1",
+    "cryptography>=43.0",
+    "pystray>=0.19.5",
+    "pillow>=10.0",
 ]
 
 [project.optional-dependencies]
@@ -56,8 +59,17 @@ dev = [
     "ruff>=0.4",
 ]
 
+[project.urls]
+Homepage = "https://github.com/semudu/fonekstra"
+Repository = "https://github.com/semudu/fonekstra"
+Issues = "https://github.com/semudu/fonekstra/issues"
+Changelog = "https://github.com/semudu/fonekstra/blob/main/CHANGELOG.md"
+
 [project.scripts]
 fonekstra = "fonekstra.cli:main"
+
+[project.gui-scripts]
+fonekstra-app = "fonekstra.desktop:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/fonekstra"]

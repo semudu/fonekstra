@@ -7,6 +7,7 @@ import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from fon_mcp import _db as market_db
 from fon_mcp._tefas_utils import fetch_with_fallback, to_business_day
@@ -19,6 +20,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 _BENCHMARK_KEYS = ("CPI_TR", "USD_TRY", "EUR_TRY", "GOLD_TRY", "BIST100")
+_TR_TZ = ZoneInfo("Europe/Istanbul")
+
+
+def expected_market_date_tr() -> str:
+    """Return today's expected TEFAS business day (Mon–Fri) in Europe/Istanbul timezone."""
+    now_tr = datetime.now(_TR_TZ).date()
+    return to_business_day(now_tr).isoformat()
 
 
 def compute_open_and_closed_funds(
@@ -71,22 +79,40 @@ class PortfolioHydrator:
         self._started_mono: float | None = None
         self._finished_mono: float | None = None
         self._last_error: str | None = None
+        self._no_pdr_funds: set[str] = set()
+        self._readiness_cache: tuple[float, tuple[int, int], dict[str, Any]] | None = None
+
+    def no_pdr_funds(self) -> set[str]:
+        with self._lock:
+            return set(self._no_pdr_funds)
 
     def _update(self, **kwargs: Any) -> None:
         with self._lock:
             for k, v in kwargs.items():
                 setattr(self, f"_{k}", v)
+            self._readiness_cache = None
 
-    def _sync_open_watchlist(self, open_funds: list[str], closed_funds: list[str]) -> None:
+    def sync_open_watchlist(self, open_funds: list[str], closed_funds: list[str]) -> None:
         open_set = set(open_funds)
         for code in open_funds:
             try:
                 market_db.watchlist_add(code, priority=2, notes="fonekstra portfolio")
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Watchlist add skipped for %s: %s", code, exc)
+        # Keep personal SQLite watchlist synced in DuckDB as well
+        user_watch_codes: set[str] = set()
+        if not self._service.security.is_locked():
+            try:
+                for item in self._service.portfolio_db.list_watchlist():
+                    wc = str(item.get("fund_code") or "").strip().upper()
+                    if wc:
+                        user_watch_codes.add(wc)
+                        market_db.watchlist_add(wc, priority=1, notes="fonekstra watchlist")
+            except Exception as exc:
+                logger.debug("SQLite watchlist sync skipped: %s", exc)
         try:
             existing = market_db.watchlist_list()
-            closed_set = set(closed_funds) - open_set
+            closed_set = (set(closed_funds) - open_set) - user_watch_codes
             for item in existing:
                 code = str(item.get("fund_code") or "").upper()
                 notes = str(item.get("notes") or "")
@@ -96,7 +122,30 @@ class PortfolioHydrator:
             logger.debug("Watchlist prune skipped: %s", exc)
 
     def readiness(self) -> dict[str, Any]:
-        """Compute lightweight readiness snapshot in <20ms using bulk queries."""
+        """Compute lightweight readiness snapshot in <1ms on warm cache (invalidates on metadata/catalog change)."""
+        with self._lock:
+            running = self._running
+            cached = self._readiness_cache
+        sig = (0, 0)
+        try:
+            with market_db.cursor() as con:
+                row = con.execute(
+                    "SELECT (SELECT COUNT(*) FROM fund_metadata), (SELECT COUNT(*) FROM fund_catalog)"
+                ).fetchone()
+                if row:
+                    sig = (int(row[0] or 0), int(row[1] or 0))
+        except Exception:
+            pass
+        if (
+            not running
+            and cached is not None
+            and cached[1] == sig
+            and (time.monotonic() - cached[0]) < 10.0
+        ):
+            snap = dict(cached[2])
+            snap["enricher"] = self._service.enricher.status()
+            return snap
+
         txs = self._service.portfolio_db.list_transactions()
         open_funds, closed_funds, earliest_tx_date = compute_open_and_closed_funds(txs)
 
@@ -105,6 +154,12 @@ class PortfolioHydrator:
         open_profiles_found: set[str] = set()
         history_earliest: str | None = None
         history_latest: str | None = None
+        market_latest_date: str | None = None
+        market_active_total = 0
+        market_today_priced = 0
+        open_today_priced = 0
+        market_profiles_ready = 0
+        market_tefas_details_ready = 0
 
         try:
             with market_db.cursor() as con:
@@ -121,6 +176,78 @@ class PortfolioHydrator:
                         open_funds,
                     ).fetchall()
                     open_profiles_found = {str(r[0]).upper() for r in m_rows}
+
+                # Market-wide freshness & enrichment coverage (fast path via fund_catalog ~3.5k rows)
+                cat_cnt = int(con.execute("SELECT COUNT(*) FROM fund_catalog").fetchone()[0] or 0)
+                if cat_cnt > 0:
+                    fr = con.execute(
+                        """
+                        WITH max_d AS (SELECT MAX(latest_date) AS md FROM fund_catalog),
+                        active AS (
+                            SELECT c.fund_code, c.latest_date AS ldt,
+                                   m.portfolio_managers_json, m.founder, m.risk_value, m.tefas_status
+                            FROM fund_catalog c
+                            CROSS JOIN max_d
+                            LEFT JOIN fund_metadata m ON m.fund_code = c.fund_code
+                            WHERE max_d.md IS NOT NULL AND c.latest_date >= max_d.md - INTERVAL '10 days'
+                        )
+                        SELECT
+                            CAST((SELECT md FROM max_d) AS VARCHAR),
+                            COUNT(*),
+                            SUM(CASE WHEN ldt = (SELECT md FROM max_d) THEN 1 ELSE 0 END),
+                            SUM(CASE WHEN (portfolio_managers_json IS NOT NULL AND portfolio_managers_json != '' AND portfolio_managers_json != '[]')
+                                       OR (founder IS NOT NULL AND founder != '') THEN 1 ELSE 0 END),
+                            SUM(CASE WHEN risk_value IS NOT NULL OR (tefas_status IS NOT NULL AND tefas_status != '') THEN 1 ELSE 0 END)
+                        FROM active
+                        """
+                    ).fetchone()
+                else:
+                    fr = con.execute(
+                        """
+                        WITH max_d AS (SELECT MAX(date) AS md FROM price_cache),
+                        per_fund AS (
+                            SELECT fund_code, MAX(date) AS ldt
+                            FROM price_cache
+                            WHERE price IS NOT NULL AND price > 0
+                            GROUP BY fund_code
+                        ),
+                        active AS (
+                            SELECT p.fund_code, p.ldt, m.portfolio_managers_json, m.founder, m.risk_value, m.tefas_status
+                            FROM per_fund p
+                            CROSS JOIN max_d
+                            LEFT JOIN fund_metadata m ON m.fund_code = p.fund_code
+                            WHERE max_d.md IS NOT NULL AND p.ldt >= max_d.md - INTERVAL '10 days'
+                        )
+                        SELECT
+                            CAST((SELECT md FROM max_d) AS VARCHAR),
+                            COUNT(*),
+                            SUM(CASE WHEN ldt = (SELECT md FROM max_d) THEN 1 ELSE 0 END),
+                            SUM(CASE WHEN (portfolio_managers_json IS NOT NULL AND portfolio_managers_json != '' AND portfolio_managers_json != '[]')
+                                       OR (founder IS NOT NULL AND founder != '') THEN 1 ELSE 0 END),
+                            SUM(CASE WHEN risk_value IS NOT NULL OR (tefas_status IS NOT NULL AND tefas_status != '') THEN 1 ELSE 0 END)
+                        FROM active
+                        """
+                    ).fetchone()
+                if fr:
+                    market_latest_date = str(fr[0])[:10] if fr[0] else None
+                    market_active_total = int(fr[1] or 0)
+                    market_today_priced = int(fr[2] or 0)
+                    market_profiles_ready = int(fr[3] or 0)
+                    market_tefas_details_ready = int(fr[4] or 0)
+
+                if open_funds and market_latest_date:
+                    ph = ",".join("?" for _ in open_funds)
+                    ot_row = con.execute(
+                        f"""
+                        SELECT COUNT(DISTINCT fund_code)
+                        FROM price_cache
+                        WHERE fund_code IN ({ph})
+                          AND date = CAST(? AS DATE)
+                          AND price IS NOT NULL AND price > 0
+                        """,
+                        [*open_funds, market_latest_date],
+                    ).fetchone()
+                    open_today_priced = int(ot_row[0] or 0) if ot_row else 0
 
                 # Check overall YAT history span (or price_cache bounds as fallback)
                 st = con.execute(
@@ -161,7 +288,7 @@ class PortfolioHydrator:
         bench_ready = 0
         bench_earliest: str | None = None
         for key in _BENCHMARK_KEYS:
-            end_pt = self._service.portfolio_db.benchmark_get_on_or_before(key, "2099-12-31")
+            end_pt = self._service.portfolio_db.benchmark_get_latest(key)
             if end_pt is None:
                 continue
             if earliest_tx_date:
@@ -175,8 +302,10 @@ class PortfolioHydrator:
             else:
                 bench_ready += 1
 
+        expected_dt = expected_market_date_tr()
+        is_awaiting_today = bool(market_latest_date and market_latest_date < expected_dt)
         sync_st = self._service.market_engine.sync.status()
-        return {
+        snap = {
             "has_transactions": bool(txs),
             "earliest_tx_date": earliest_tx_date,
             "open_funds_count": len(open_funds),
@@ -196,7 +325,19 @@ class PortfolioHydrator:
             "sync_running": bool(sync_st.get("running")),
             "sync_phase": str(sync_st.get("current_phase") or "idle"),
             "sync_scope": sync_st.get("current_scope"),
+            "expected_market_date": expected_dt,
+            "is_awaiting_today": is_awaiting_today,
+            "market_latest_date": market_latest_date,
+            "market_active_total": market_active_total,
+            "market_today_priced": market_today_priced,
+            "open_today_priced": open_today_priced,
+            "market_profiles_ready": market_profiles_ready,
+            "market_tefas_details_ready": market_tefas_details_ready,
+            "enricher": self._service.enricher.status(),
         }
+        with self._lock:
+            self._readiness_cache = (time.monotonic(), sig, snap)
+        return snap
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -248,12 +389,14 @@ class PortfolioHydrator:
         try:
             txs = self._service.portfolio_db.list_transactions()
             open_funds, closed_funds, earliest_tx_date = compute_open_and_closed_funds(txs)
-            self._sync_open_watchlist(open_funds, closed_funds)
+            self.sync_open_watchlist(open_funds, closed_funds)
 
-            # Focus SyncEngine on YAT first for 3x faster bulk tail/backfill
+            # Sync YAT first, then EMK (BES) and BYF (ETFs) in deterministic priority order
             cfg = self._service.market_engine.cfg
-            if "YAT" in cfg.sync_fund_types and len(cfg.sync_fund_types) > 1:
-                cfg.sync_fund_types = ["YAT"]
+            desired_types = ["YAT", "EMK", "BYF"]
+            cfg.sync_fund_types = list(
+                dict.fromkeys([t for t in desired_types] + list(cfg.sync_fund_types))
+            )
 
             # Stage 1: Bulk TEFAS tail (all YAT latest prices in 1 call)
             self._update(
@@ -331,30 +474,54 @@ class PortfolioHydrator:
                 logger.warning("Hydrator benchmark sync error: %s", exc)
                 self._update(last_error=str(exc))
 
-            # Stage 3: KAP fund profiles for open positions ONLY
+            # Stage 3: KAP fund profiles + official TEFAS risk/status details for open + watchlisted funds
+            watch_codes: list[str] = []
+            if not self._service.security.is_locked():
+                try:
+                    watch_codes = [
+                        str(w["fund_code"]).upper()
+                        for w in self._service.portfolio_db.list_watchlist()
+                    ]
+                except Exception as exc:
+                    logger.debug("Watchlist read skipped in hydration: %s", exc)
+            priority_codes = list(dict.fromkeys([*open_funds, *watch_codes]))
+
             snap2 = self.readiness()
-            missing_profiles: list[str] = snap2.get("open_profiles_missing", [])
+            missing_profiles: list[str] = list(
+                dict.fromkeys([*snap2.get("open_profiles_missing", []), *watch_codes])
+            )
             if missing_profiles:
                 for i, code in enumerate(missing_profiles, start=1):
                     self._update(
                         stage="open_profiles",
-                        stage_label=f"Açık fon KAP profilleri çekiliyor ({i}/{len(missing_profiles)})…",
+                        stage_label=f"Fon KAP profilleri çekiliyor ({i}/{len(missing_profiles)})…",
                         current_item=code,
                         completed_steps=i - 1,
                         total_steps=len(missing_profiles),
                     )
                     try:
-                        self._service._get_fund_meta(code, fetch_live=True)
+                        meta = self._service.get_fund_meta(code, fetch_live=True)
+                        if not meta or meta.get("risk_value") is None or not meta.get("tefas_status"):
+                            self._service.enrich_tefas_details(code)
                     except Exception as exc:
                         logger.debug("Profile fetch failed for %s: %s", code, exc)
                     self._update(completed_steps=i)
+
+            # Ensure official TEFAS risk/status details exist for all priority funds
+            for code in priority_codes:
+                try:
+                    meta = self._service.get_fund_meta(code, fetch_live=False)
+                    if not meta or meta.get("risk_value") is None or not meta.get("tefas_status"):
+                        self._service.enrich_tefas_details(code)
+                except Exception as exc:
+                    logger.debug("TEFAS detail enrichment skipped for %s: %s", code, exc)
 
             # Stage 3.5: Ensure KAP holdings PDFs (X-Ray) are cached for open funds
             missing_holdings = [
                 code for code in open_funds if market_db.holdings_report_latest(code) is None
             ]
             if missing_holdings:
-                mt = self._service._market_tools()
+                mt = self._service.market_tools()
                 for i, code in enumerate(missing_holdings, start=1):
                     self._update(
                         stage="open_holdings",
@@ -364,7 +531,10 @@ class PortfolioHydrator:
                         total_steps=len(missing_holdings),
                     )
                     try:
-                        mt["get_fund_holdings"](code)
+                        res = mt["get_fund_holdings"](code)
+                        if isinstance(res, dict) and res.get("error"):
+                            with self._lock:
+                                self._no_pdr_funds.add(code)
                     except Exception as exc:
                         logger.debug("Holdings fetch failed for %s: %s", code, exc)
                     self._update(completed_steps=i)

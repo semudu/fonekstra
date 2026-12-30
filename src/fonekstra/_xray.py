@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fon_mcp._holdings import compute_fund_overlap
 
 _CASH_ASSET_CLASSES = frozenset({"repo", "deposit", "fx_cash", "cash_collateral"})
+_FIXED_INCOME_CLASSES = frozenset({"eurobond", "bond_gov", "bond_corp", "sukuk"})
 
 
 def build_portfolio_xray(
@@ -15,7 +17,7 @@ def build_portfolio_xray(
     metadata_by_fund: dict[str, dict[str, Any]],
     expenses_by_fund: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
-    """Compute look-through holdings overlap, founder concentration, and weighted cost drag."""
+    """Compute look-through holdings overlap, sector exposure, fixed-income summary, founder concentration, and weighted cost drag."""
     open_pos = [p for p in positions if (p.get("market_value_tl") or 0) > 0]
     total_mv = sum(float(p["market_value_tl"]) for p in open_pos)
     if total_mv <= 0:
@@ -26,6 +28,8 @@ def build_portfolio_xray(
             "pairs": [],
             "top_instruments": [],
             "asset_class_exposure": {},
+            "sector_exposure": {},
+            "fixed_income_summary": None,
             "founder_concentration": {},
             "cost_analysis": {
                 "weighted_management_fee_pct": 0.0,
@@ -37,10 +41,30 @@ def build_portfolio_xray(
     weights_tl = {str(p["fund_code"]).upper(): float(p["market_value_tl"]) for p in open_pos}
     weights_pct = {c: round(v / total_mv * 100.0, 2) for c, v in weights_tl.items()}
 
-    # Overlap & look-through via fon-mcp's canonical engine
-    valid_holdings = {
-        c: items for c, items in holdings_by_fund.items() if items and c in weights_tl
-    }
+    # Canonicalize holdings via Security Master canonical_key so MSFT and US5949181045 merge accurately
+    meta_by_ck: dict[str, dict[str, Any]] = {}
+    valid_holdings: dict[str, list[dict[str, Any]]] = {}
+    for c, items in holdings_by_fund.items():
+        if not items or c not in weights_tl:
+            continue
+        merged_for_fund: dict[str, dict[str, Any]] = {}
+        for it in items:
+            ck = str(it.get("canonical_key") or it["canonical_id"])
+            w = float(it.get("weight_pct") or 0.0)
+            if ck not in meta_by_ck or it.get("sector_tr") or it.get("display_name"):
+                meta_by_ck[ck] = it
+            if ck in merged_for_fund:
+                merged_for_fund[ck]["weight_pct"] = round(
+                    float(merged_for_fund[ck]["weight_pct"]) + w, 4
+                )
+            else:
+                copy_it = dict(it)
+                copy_it["canonical_id"] = ck
+                copy_it["raw_name"] = it.get("display_name") or it.get("name") or it.get("raw_name") or ck
+                copy_it["ticker"] = it.get("display_ticker") or it.get("ticker")
+                merged_for_fund[ck] = copy_it
+        valid_holdings[c] = list(merged_for_fund.values())
+
     overlap_matrix: dict[str, dict[str, float]] = {}
     pairs: list[dict[str, Any]] = []
     top_instruments: list[dict[str, Any]] = []
@@ -74,6 +98,72 @@ def build_portfolio_xray(
             for it in items[:25]
         ]
         overlap_matrix = {only_code: {only_code: 100.0}}
+
+    # Enrich top_instruments with Security Master metadata
+    for ti in top_instruments:
+        ck = str(ti.get("canonical_id") or "")
+        src = meta_by_ck.get(ck)
+        if src:
+            ti["canonical_key"] = src.get("canonical_key") or ck
+            if src.get("display_name"):
+                ti["name"] = src["display_name"]
+            if src.get("display_ticker"):
+                ti["ticker"] = src["display_ticker"]
+            if src.get("sector_tr"):
+                ti["sector_tr"] = src["sector_tr"]
+            if src.get("sector"):
+                ti["sector"] = src["sector"]
+            if src.get("exchange"):
+                ti["exchange"] = src["exchange"]
+            if src.get("maturity_date"):
+                ti["maturity_date"] = src["maturity_date"]
+            if src.get("coupon_pct") is not None:
+                ti["coupon_pct"] = src["coupon_pct"]
+            if src.get("linked_fund_code"):
+                ti["linked_fund_code"] = src["linked_fund_code"]
+
+    # Sector exposure & Fixed-Income maturity/currency breakdown across covered portfolio
+    covered_mv = sum(weights_tl[c] for c in valid_holdings)
+    sector_exp: dict[str, float] = {}
+    fi_weight_total = 0.0
+    fi_mat_num = 0.0
+    fi_mat_den = 0.0
+    fi_curr: dict[str, float] = {}
+    today_dt = date.today()
+
+    if covered_mv > 0:
+        for code, items in valid_holdings.items():
+            fund_share = weights_tl[code] / covered_mv
+            for it in items:
+                eff_w = fund_share * float(it.get("weight_pct") or 0.0)
+                if eff_w <= 0:
+                    continue
+                sec_lbl = it.get("sector_tr")
+                if sec_lbl:
+                    sector_exp[str(sec_lbl)] = round(sector_exp.get(str(sec_lbl), 0.0) + eff_w, 2)
+                ac = str(it.get("asset_class") or "").lower()
+                if ac in _FIXED_INCOME_CLASSES:
+                    fi_weight_total += eff_w
+                    curr = str(it.get("currency") or ("USD" if ac == "eurobond" else "TRY")).upper()
+                    fi_curr[curr] = round(fi_curr.get(curr, 0.0) + eff_w, 2)
+                    mat_s = it.get("maturity_date")
+                    if mat_s:
+                        try:
+                            yrs = max(0.0, (date.fromisoformat(str(mat_s)[:10]) - today_dt).days / 365.25)
+                            fi_mat_num += eff_w * yrs
+                            fi_mat_den += eff_w
+                        except ValueError:
+                            pass
+
+    fixed_income_summary = (
+        {
+            "total_weight_pct": round(fi_weight_total, 2),
+            "weighted_avg_maturity_years": round(fi_mat_num / fi_mat_den, 2) if fi_mat_den > 0 else None,
+            "currency_breakdown_pct": dict(sorted(fi_curr.items(), key=lambda kv: kv[1], reverse=True)),
+        }
+        if fi_weight_total > 0.5
+        else None
+    )
 
     # Founder concentration
     founder_pct: dict[str, float] = {}
@@ -117,6 +207,8 @@ def build_portfolio_xray(
         "asset_class_exposure": dict(
             sorted(asset_exposure.items(), key=lambda kv: kv[1], reverse=True)
         ),
+        "sector_exposure": dict(sorted(sector_exp.items(), key=lambda kv: kv[1], reverse=True)),
+        "fixed_income_summary": fixed_income_summary,
         "founder_concentration": dict(
             sorted(founder_pct.items(), key=lambda kv: kv[1], reverse=True)
         ),

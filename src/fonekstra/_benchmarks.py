@@ -7,6 +7,7 @@ import csv
 import io
 import logging
 import re
+import statistics
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timezone
 from html.parser import HTMLParser
@@ -226,6 +227,83 @@ def _fetch_evds_cpi(
     return points
 
 
+def _compute_deposit_try_index(start_date: str, end_date: str) -> list[tuple[str, float]]:
+    """Build a daily compounded TL Mevduat benchmark index (base=100) from top TL Para Piyasası funds in DuckDB."""
+    try:
+        from fon_mcp import _db as market_db
+
+        with market_db.cursor() as con:
+            ppf_rows = con.execute(
+                """
+                SELECT fund_code
+                FROM fund_catalog
+                WHERE UPPER(title) LIKE '%PARA P%YASASI%'
+                  AND UPPER(title) NOT LIKE '%DÖV%Z%'
+                  AND UPPER(title) NOT LIKE '%DOV%Z%'
+                  AND UPPER(title) NOT LIKE '%USD%'
+                  AND UPPER(title) NOT LIKE '%EUR%'
+                  AND UPPER(title) NOT LIKE '%SERBEST%'
+                ORDER BY COALESCE(portfolio_size, 0) DESC
+                LIMIT 15
+                """
+            ).fetchall()
+            codes = [str(r[0]).upper() for r in ppf_rows]
+            if not codes:
+                return []
+            ph = ",".join("?" for _ in codes)
+            rows = con.execute(
+                f"""
+                SELECT fund_code, CAST(date AS VARCHAR) AS d, price
+                FROM price_cache
+                WHERE fund_code IN ({ph})
+                  AND date >= CAST(? AS DATE)
+                  AND date <= CAST(? AS DATE)
+                  AND price IS NOT NULL AND price > 0
+                ORDER BY fund_code, date ASC
+                """,
+                [*codes, start_date[:10], end_date[:10]],
+            ).fetchall()
+    except Exception as exc:
+        logger.debug("DEPOSIT_TRY derivation skipped: %s", exc)
+        return []
+
+    by_date_rets: dict[str, list[float]] = {}
+    prev_by_code: dict[str, float] = {}
+    first_date: str | None = None
+    for fc, ds, px in rows:
+        d_str = str(ds)[:10]
+        val = float(px)
+        if first_date is None or d_str < first_date:
+            first_date = d_str
+        prev = prev_by_code.get(str(fc))
+        prev_by_code[str(fc)] = val
+        if prev and prev > 0:
+            ret = (val / prev) - 1.0
+            if -0.005 <= ret <= 0.015:
+                by_date_rets.setdefault(d_str, []).append(ret)
+
+    if not by_date_rets or not first_date:
+        return []
+
+    idx = 100.0
+    points: list[tuple[str, float]] = [(first_date, idx)]
+    for ds in sorted(by_date_rets):
+        med_ret = statistics.median(by_date_rets[ds])
+        idx *= 1.0 + med_ret
+        points.append((ds, round(idx, 6)))
+    return points
+
+
+def _ensure_deposit_series(db: PortfolioDB, start_date: str, end_date: str) -> None:
+    """Lazily populate DEPOSIT_TRY in SQLite if missing or stale."""
+    bounds = db.benchmark_get_bounds("DEPOSIT_TRY")
+    if bounds is not None and bounds[1] >= end_date[:10] and bounds[0] <= start_date[:10]:
+        return
+    pts = _compute_deposit_try_index("2020-01-01", end_date[:10])
+    if pts:
+        db.benchmark_replace_series("DEPOSIT_TRY", pts, source="tefas_ppf_median")
+
+
 def sync_benchmarks(
     db: PortfolioDB,
     start_date: str,
@@ -312,6 +390,16 @@ def sync_benchmarks(
                 errors["CPI_TR"] = str(exc)
                 logger.warning("TCMB web CPI fetch failed: %s", exc)
 
+    # Derive live TL Mevduat benchmark from local TL Para Piyasası median index (0 network!)
+    try:
+        dep_pts = _compute_deposit_try_index("2020-01-01", end_date[:10])
+        if dep_pts:
+            updated["DEPOSIT_TRY"] = db.benchmark_replace_series(
+                "DEPOSIT_TRY", dep_pts, source="tefas_ppf_median"
+            )
+    except Exception as exc:
+        errors["DEPOSIT_TRY"] = str(exc)
+
     return {"updated": updated, "errors": errors}
 
 
@@ -342,8 +430,9 @@ def compare_vs_benchmarks(
         else portfolio_gross_return_pct
     )
 
+    _ensure_deposit_series(db, start_date, end_date)
     benchmarks: dict[str, dict[str, Any]] = {}
-    for key in ("CPI_TR", "USD_TRY", "EUR_TRY", "GOLD_TRY", "BIST100"):
+    for key in ("CPI_TR", "DEPOSIT_TRY", "USD_TRY", "EUR_TRY", "GOLD_TRY", "BIST100"):
         s_pt = db.benchmark_get_on_or_before(key, start_date)
         e_pt = db.benchmark_get_on_or_before(key, end_date)
         if s_pt is None or e_pt is None or s_pt[1] <= 0:
@@ -390,8 +479,9 @@ def get_normalized_benchmark_series(
     """Return base-100 normalized curves for each benchmark over ``[start_date, end_date]``."""
     s_date = start_date[:10]
     e_date = end_date[:10]
+    _ensure_deposit_series(db, s_date, e_date)
     out: dict[str, list[dict[str, Any]]] = {}
-    for key in ("CPI_TR", "USD_TRY", "EUR_TRY", "GOLD_TRY", "BIST100"):
+    for key in ("CPI_TR", "DEPOSIT_TRY", "USD_TRY", "EUR_TRY", "GOLD_TRY", "BIST100"):
         anchor = db.benchmark_get_on_or_before(key, s_date)
         if anchor is None or anchor[1] <= 0:
             out[key] = []

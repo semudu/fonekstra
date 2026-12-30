@@ -65,6 +65,8 @@ def compute_fund_fifo(
     realized_gross = 0.0
     realized_tax = 0.0
     total_fees = 0.0
+    first_buy_date: str | None = None
+    last_sell_date: str | None = None
 
     for tx in ordered:
         tx_type = str(tx["tx_type"]).upper()
@@ -77,6 +79,8 @@ def compute_fund_fifo(
         total_fees += fee
 
         if tx_type == "BUY":
+            if first_buy_date is None or tx_date < first_buy_date:
+                first_buy_date = tx_date
             lots.append(
                 _Lot(
                     buy_date=tx_date,
@@ -86,6 +90,9 @@ def compute_fund_fifo(
                 )
             )
             continue
+
+        if last_sell_date is None or tx_date > last_sell_date:
+            last_sell_date = tx_date
 
         # SELL: consume oldest lots first
         remaining = units
@@ -111,13 +118,18 @@ def compute_fund_fifo(
             if head.units <= 1e-10:
                 lots.popleft()
 
+            lot_holding_days = max(
+                0, (date.fromisoformat(tx_date) - date.fromisoformat(head.buy_date)).days
+            )
             realized_events.append(
                 {
                     "buy_date": head.buy_date,
                     "sell_date": tx_date,
+                    "holding_days": lot_holding_days,
                     "units": round(take, 6),
                     "cost_price": round(head.cost_price, 6),
                     "sell_price": round(unit_price, 6),
+                    "cost_basis_tl": round(lot_cost, 2),
                     "gross_pnl_tl": round(lot_gain, 2),
                     "tax_rate_pct": round(rate_pct, 4),
                     "tax_source": tax_src,
@@ -178,6 +190,34 @@ def compute_fund_fifo(
     net_ret_pct = (unrealized_net / cost_basis * 100.0) if cost_basis > 1e-10 else 0.0
     weighted_avg_days = (weighted_days_num / market_value) if market_value > 1e-10 else 0.0
 
+    realized_trades_count = len(realized_events)
+    realized_avg_holding_days: float | None = None
+    if realized_events:
+        total_realized_cost = sum(float(ev.get("cost_basis_tl") or 0.0) for ev in realized_events)
+        if total_realized_cost > 1e-10:
+            realized_avg_holding_days = round(
+                sum(
+                    float(ev.get("cost_basis_tl") or 0.0) * float(ev.get("holding_days") or 0.0)
+                    for ev in realized_events
+                )
+                / total_realized_cost,
+                1,
+            )
+        else:
+            realized_avg_holding_days = round(
+                sum(float(ev.get("holding_days") or 0.0) for ev in realized_events)
+                / realized_trades_count,
+                1,
+            )
+
+    total_span_days: int | None = None
+    if first_buy_date and last_sell_date and open_units <= 1e-10:
+        total_span_days = max(
+            0, (date.fromisoformat(last_sell_date) - date.fromisoformat(first_buy_date)).days
+        )
+    elif first_buy_date:
+        total_span_days = max(0, (as_of_dt - date.fromisoformat(first_buy_date)).days)
+
     return {
         "fund_code": code,
         "open_units": round(open_units, 6),
@@ -197,6 +237,11 @@ def compute_fund_fifo(
         "total_fees_tl": round(total_fees, 2),
         "total_net_pnl_tl": round(unrealized_net + realized_net - total_fees, 2),
         "weighted_avg_holding_days": round(weighted_avg_days, 1),
+        "first_buy_date": first_buy_date,
+        "last_sell_date": last_sell_date,
+        "realized_avg_holding_days": realized_avg_holding_days,
+        "total_span_days": total_span_days,
+        "realized_trades_count": realized_trades_count,
         "open_lots": open_lots_out,
         "realized_events": realized_events,
     }

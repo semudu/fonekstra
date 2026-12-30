@@ -57,6 +57,15 @@ export function PortfolioSettingsDrawer({
     void loadPortfolioDetails(portfolio);
   }, [open, portfolio]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [open, onClose]);
+
   if (!open || !portfolio) return null;
 
   const saveMeta = async (e: React.FormEvent) => {

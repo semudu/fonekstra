@@ -1,0 +1,156 @@
+name: Release Desktop Installers
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.1.0)"
+        required: false
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Build React SPA
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: src/fonekstra/web_dist
+
+  build-windows:
+    needs: build-frontend
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: src/fonekstra/web_dist
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies & PyInstaller
+        run: |
+          uv sync
+          uv pip install pyinstaller
+      - name: Generate icons & bundle Windows GUI app
+        run: |
+          uv run python scripts/generate_icons.py
+          uv run pyinstaller --noconfirm packaging/fonekstra.spec
+      - name: Build Windows Setup EXE (Inno Setup)
+        shell: pwsh
+        run: |
+          $ver = if ("${{ github.ref_name }}" -match "^v(.+)$") { $Matches[1] } else { "${{ inputs.version || '0.1.0' }}" }
+          iscc "/DMyAppVersion=$ver" packaging\windows\fonekstra.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows
+          path: dist/installers/*.exe
+
+  build-macos:
+    needs: build-frontend
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: src/fonekstra/web_dist
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies & PyInstaller
+        run: |
+          uv sync
+          uv pip install pyinstaller
+      - name: Generate icons (.png + .icns) & bundle macOS .app
+        run: |
+          uv run python scripts/generate_icons.py
+          mkdir -p packaging/icons/fonekstra.iconset
+          for sz in 16 32 64 128 256; do
+            sips -z $sz $sz packaging/icons/fonekstra.png --out "packaging/icons/fonekstra.iconset/icon_${sz}x${sz}.png"
+          done
+          iconutil -c icns packaging/icons/fonekstra.iconset -o packaging/icons/fonekstra.icns
+          uv run pyinstaller --noconfirm packaging/fonekstra.spec
+      - name: Package macOS DMG
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          [ "$VER" = "$GITHUB_REF_NAME" ] && VER="${{ inputs.version || '0.1.0' }}"
+          mkdir -p dist/dmg_stage dist/installers
+          cp -R dist/Fonekstra.app dist/dmg_stage/
+          ln -s /Applications dist/dmg_stage/Applications
+          hdiutil create -volname "Fonekstra ${VER}" -srcfolder dist/dmg_stage -ov -format UDZO "dist/installers/Fonekstra-${VER}-macOS-arm64.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-macos
+          path: dist/installers/*.dmg
+
+  build-linux:
+    needs: build-frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: src/fonekstra/web_dist
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies & PyInstaller
+        run: |
+          uv sync
+          uv pip install pyinstaller
+      - name: Generate icons & bundle Linux app
+        run: |
+          uv run python scripts/generate_icons.py
+          uv run pyinstaller --noconfirm packaging/fonekstra.spec
+      - name: Build .deb & portable .tar.gz
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          [ "$VER" = "$GITHUB_REF_NAME" ] && VER="${{ inputs.version || '0.1.0' }}"
+          chmod +x packaging/linux/build_deb.sh
+          packaging/linux/build_deb.sh "$VER"
+          tar -czf "dist/installers/Fonekstra-${VER}-Linux-x86_64.tar.gz" -C dist Fonekstra
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux
+          path: dist/installers/*
+
+  publish-release:
+    needs: [build-windows, build-macos, build-linux]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        working-directory: release-assets
+        run: sha256sum * > SHA256SUMS.txt
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-assets/*

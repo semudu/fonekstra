@@ -8,6 +8,15 @@ export default defineConfig({
     outDir: "../src/fonekstra/web_dist",
     emptyOutDir: true,
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          echarts: ["echarts/core", "echarts/charts", "echarts/components", "echarts/renderers"],
+          react: ["react", "react-dom"],
+          icons: ["lucide-react"],
+        },
+      },
+    },
   },
   server: {
     port: 5173,

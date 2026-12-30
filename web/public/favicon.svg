@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <defs>
+    <linearGradient id="fk-tile" x1="12" y1="8" x2="88" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#edf2f7" />
+    </linearGradient>
+    <linearGradient id="fk-stem" x1="34" y1="40" x2="54" y2="76" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f766e" />
+      <stop offset="100%" stop-color="#0a5550" />
+    </linearGradient>
+    <linearGradient id="fk-top" x1="34" y1="44" x2="64" y2="28" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f766e" />
+      <stop offset="48%" stop-color="#10b981" />
+      <stop offset="100%" stop-color="#0d9488" />
+    </linearGradient>
+    <linearGradient id="fk-mid" x1="31" y1="63" x2="65" y2="45" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10b981" />
+      <stop offset="55%" stop-color="#14b8a6" />
+      <stop offset="100%" stop-color="#0f766e" />
+    </linearGradient>
+    <linearGradient id="fk-spark" x1="65" y1="22" x2="81" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#818cf8" />
+      <stop offset="100%" stop-color="#4f46e5" />
+    </linearGradient>
+  </defs>
+
+  <!-- Frosted alabaster squircle tile -->
+  <rect x="4" y="4" width="92" height="92" rx="24" fill="url(#fk-tile)" stroke="#d9e2ec" stroke-width="2.2" />
+
+  <!-- Top arm of angled folded-ribbon F -->
+  <line x1="36" y1="43" x2="60" y2="30" stroke="url(#fk-top)" stroke-width="11.5" stroke-linecap="round" />
+
+  <!-- Main vertical-angled stem of F -->
+  <line x1="36" y1="43" x2="50" y2="73" stroke="url(#fk-stem)" stroke-width="11.5" stroke-linecap="round" />
+
+  <!-- Middle crossing arm of F (with subtle fold facet) -->
+  <line x1="33" y1="63" x2="62" y2="48" stroke="url(#fk-mid)" stroke-width="11" stroke-linecap="round" />
+  <path d="M40.5 52.8 L51.5 47.2 L47.2 58.6 L39.2 62.6 Z" fill="#34d399" opacity="0.45" />
+
+  <!-- Luminous indigo-violet 4-point AI spark -->
+  <path
+    d="M74 20.5 C74.6 25.8 76.2 27.4 81.5 28 C76.2 28.6 74.6 30.2 74 35.5 C73.4 30.2 71.8 28.6 66.5 28 C71.8 27.4 73.4 25.8 74 20.5 Z"
+    fill="url(#fk-spark)"
+  />
+</svg>

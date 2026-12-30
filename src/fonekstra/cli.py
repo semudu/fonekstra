@@ -40,6 +40,31 @@ def _build_parser() -> argparse.ArgumentParser:
     p_stdio.add_argument("--standalone", action="store_true")
     p_stdio.add_argument("--url", default=None)
 
+    # Desktop app, OS autostart, update & MCP config helpers
+    p_open = sub.add_parser("open", help="Fonekstra arayüzünü uygulama penceresinde aç (kapalıysa başlat)")
+    p_open.add_argument("--browser", action="store_true", help="Normal tarayıcı sekmesinde aç")
+    p_open.add_argument("--background", action="store_true", help="Yalnızca sistem tepsisinde başlat")
+
+    p_svc = sub.add_parser("service", help="İşletim sistemi başlangıç servisi ve kısayol yönetimi")
+    svc_sub = p_svc.add_subparsers(dest="svc_cmd", required=True)
+    svc_sub.add_parser("install", help="Bilgisayar açılışında otomatik başlatmayı ve kısayolları kur")
+    svc_sub.add_parser("uninstall", help="Otomatik başlatmayı kaldır")
+    svc_sub.add_parser("status", help="Otomatik başlatma ve servis durumunu göster")
+    svc_sub.add_parser("shortcuts", help="Masaüstü ve Başlat menüsü kısayollarını oluştur")
+
+    p_upd = sub.add_parser("update", help="Fonekstra sürümünü kontrol et veya güncelle")
+    p_upd.add_argument("--check", action="store_true", help="Sadece yeni sürüm var mı kontrol et")
+
+    sub.add_parser("mcp-config", help="Claude Desktop / Cursor / Antigravity için hazır MCP JSON yazdır")
+
+    p_mcp = sub.add_parser("mcp", help="Kurulu yapay zeka araçlarına (Claude, Codex, Antigravity, Cursor, VS Code) otomatik MCP kaydı")
+    mcp_sub = p_mcp.add_subparsers(dest="mcp_cmd", required=True)
+    mcp_sub.add_parser("status", help="Kurulu YZ araçlarını ve Fonekstra MCP kayıt durumunu listele")
+    mcp_reg = mcp_sub.add_parser("register", help="Kurulu YZ araçlarına Fonekstra MCP'yi otomatik ekle")
+    mcp_reg.add_argument("client", nargs="?", default="all", help="İstemci ID (boşsa kurulu tümü)")
+    mcp_unreg = mcp_sub.add_parser("unregister", help="Bir YZ aracından Fonekstra MCP kaydını kaldır")
+    mcp_unreg.add_argument("client", help="İstemci ID (örn. claude_desktop, codex, antigravity, cursor)")
+
     # Portfolio
     p_pf = sub.add_parser("portfolio", help="Portföy yönetimi ve analiz")
     pf_sub = p_pf.add_subparsers(dest="pf_cmd", required=True)
@@ -138,6 +163,95 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(raw_args)
     cfg = get_settings()
     base_url = (getattr(args, "url", None) or daemon_base_url(cfg.host, cfg.port)).rstrip("/")
+
+    if args.command == "open":
+        from fonekstra.desktop.tray import main as desktop_main
+
+        d_args: list[str] = []
+        if args.browser:
+            d_args.append("--browser")
+        if args.background:
+            d_args.append("--background")
+        desktop_main(d_args)
+        return
+
+    if args.command == "service":
+        from fonekstra.desktop.autostart import (
+            autostart_status,
+            create_shortcuts,
+            disable_autostart,
+            enable_autostart,
+        )
+
+        if args.svc_cmd == "install":
+            as_res = enable_autostart()
+            sc_res = create_shortcuts(desktop=True, app_menu=True)
+            _dump({"autostart": as_res, "shortcuts": sc_res})
+        elif args.svc_cmd == "uninstall":
+            _dump(disable_autostart())
+        elif args.svc_cmd == "status":
+            from fonekstra.desktop.launcher import is_daemon_healthy
+
+            _dump(
+                {
+                    "running": is_daemon_healthy(cfg.host, cfg.port),
+                    "url": base_url,
+                    "mcp_url": f"{base_url}/mcp",
+                    "autostart": autostart_status(),
+                }
+            )
+        elif args.svc_cmd == "shortcuts":
+            _dump(create_shortcuts(desktop=True, app_menu=True))
+        return
+
+    if args.command == "update":
+        from fonekstra.desktop.updater import check_for_updates, run_cli_update
+
+        if args.check:
+            _dump(check_for_updates(force=True))
+        else:
+            _dump(run_cli_update())
+        return
+
+    if args.command == "mcp":
+        from fonekstra.desktop.mcp_clients import (
+            list_mcp_clients,
+            register_all_detected_clients,
+            register_mcp_client,
+            unregister_mcp_client,
+        )
+
+        mcp_url = f"{base_url}/mcp"
+        if args.mcp_cmd == "status":
+            _dump({"mcp_url": mcp_url, "clients": list_mcp_clients(mcp_url=mcp_url)})
+        elif args.mcp_cmd == "register":
+            if args.client == "all":
+                _dump(register_all_detected_clients(mcp_url=mcp_url))
+            else:
+                _dump(register_mcp_client(args.client, mcp_url=mcp_url))
+        elif args.mcp_cmd == "unregister":
+            _dump(unregister_mcp_client(args.client))
+        return
+
+    if args.command == "mcp-config":
+        _dump(
+            {
+                "mcpServers": {
+                    "fonekstra": {
+                        "url": f"{base_url}/mcp",
+                    }
+                },
+                "stdio_fallback": {
+                    "mcpServers": {
+                        "fonekstra": {
+                            "command": "fonekstra",
+                            "args": ["stdio"],
+                        }
+                    }
+                },
+            }
+        )
+        return
 
     if args.command == "serve":
         import uvicorn

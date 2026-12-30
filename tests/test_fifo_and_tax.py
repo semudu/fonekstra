@@ -129,3 +129,53 @@ def test_xirr_and_twr_metrics() -> None:
     twr = compute_twr_series(txs, lambda c, d: prices.get((c, d)), "2026-01-01", "2026-01-03")
     assert twr["twr_return_pct"] == 20.0
     assert twr["max_drawdown_pct"] == 0.0
+
+
+def test_fifo_closed_position_holding_duration() -> None:
+    txs = [
+        # Lot 1: 100 units @ 1.00 on 2025-01-01 (cost = 100 TL)
+        {
+            "id": 1,
+            "tx_type": "BUY",
+            "tx_date": "2025-01-01",
+            "units": 100.0,
+            "unit_price": 1.0,
+            "fee_tl": 0.0,
+        },
+        # Lot 2: 100 units @ 3.00 on 2025-04-01 (cost = 300 TL)
+        {
+            "id": 2,
+            "tx_type": "BUY",
+            "tx_date": "2025-04-01",
+            "units": 100.0,
+            "unit_price": 3.0,
+            "fee_tl": 0.0,
+        },
+        # Sell all 200 units @ 4.00 on 2025-05-01
+        # Lot 1 held 120 days (Jan 1 -> May 1), Lot 2 held 30 days (Apr 1 -> May 1)
+        {
+            "id": 3,
+            "tx_type": "SELL",
+            "tx_date": "2025-05-01",
+            "units": 200.0,
+            "unit_price": 4.0,
+            "fee_tl": 0.0,
+        },
+    ]
+
+    res = compute_fund_fifo(
+        "TCD",
+        txs,
+        current_price=None,
+        as_of_date="2026-02-01",
+        tax_resolver=lambda _d, _o: (0.0, "auto_rule"),
+    )
+    assert res["open_units"] == 0.0
+    assert res["first_buy_date"] == "2025-01-01"
+    assert res["last_sell_date"] == "2025-05-01"
+    assert res["realized_trades_count"] == 2
+    assert res["total_span_days"] == 120
+    assert [ev["holding_days"] for ev in res["realized_events"]] == [120, 30]
+    assert [ev["cost_basis_tl"] for ev in res["realized_events"]] == [100.0, 300.0]
+    # Cost-weighted avg = (100 * 120 + 300 * 30) / 400 = 21000 / 400 = 52.5
+    assert res["realized_avg_holding_days"] == 52.5

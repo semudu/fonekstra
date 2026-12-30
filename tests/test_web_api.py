@@ -191,3 +191,42 @@ def test_web_api_and_spa_end_to_end(tmp_path) -> None:
         assert sys_data["portfolio_count"] == 1
         assert sys_data["transaction_count"] == 1
         assert sys_data["latest_cpi"]["date"] == "2026-10-31"
+
+        # Recurring schedule config: read defaults, update live, verify bounds & telemetry
+        r_sc = client.get("/api/v1/schedule")
+        assert r_sc.status_code == 200
+        assert r_sc.json()["schedule"]["daily_prices_market_min"] == 10
+        assert r_sc.json()["schedule"]["kap_disclosures_hours"] == 6
+
+        r_sc_up = client.patch(
+            "/api/v1/schedule",
+            json={
+                "daily_prices_market_min": 5,
+                "kap_disclosures_hours": 0,
+                "auto_resolve_instruments": False,
+                "holdings_scope": "portfolio",
+                "holdings_history_months": 6,
+            },
+        )
+        assert r_sc_up.status_code == 200
+        sc_up = r_sc_up.json()["schedule"]
+        assert sc_up["daily_prices_market_min"] == 5
+        assert sc_up["kap_disclosures_hours"] == 0
+        assert sc_up["auto_resolve_instruments"] is False
+        assert sc_up["holdings_scope"] == "portfolio"
+        assert sc_up["holdings_history_months"] == 6
+
+        # Out-of-bounds interval or invalid scope rejected cleanly
+        r_bad = client.patch("/api/v1/schedule", json={"daily_prices_market_min": 2})
+        assert r_bad.status_code == 400
+        r_bad_scope = client.patch("/api/v1/schedule", json={"holdings_scope": "invalid"})
+        assert r_bad_scope.status_code == 400
+
+        # Telemetry monitors reflect updated schedule immediately (5 ongoing monitors)
+        act_mon = client.get("/api/v1/activity?limit=10").json()["telemetry"]["monitors"]
+        mon_map = {m["key"]: m for m in act_mon}
+        assert len(mon_map) == 5
+        assert "profile_refresh" not in mon_map
+        assert mon_map["kap_disclosures"]["status"] == "paused"
+        assert mon_map["kap_disclosures"]["cadence"] == "Kapalı"
+        assert mon_map["instrument_master"]["status"] == "paused"

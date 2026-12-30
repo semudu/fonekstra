@@ -170,18 +170,40 @@ def test_full_portfolio_xray_ips_journal_and_portable_export(tmp_path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_unified_mcp_exposes_50_tools(tmp_path) -> None:
+async def test_unified_mcp_exposes_69_tools_and_4_prompts(tmp_path) -> None:
     cfg = _make_cfg(tmp_path)
     with FonekstraService(cfg) as svc:
         mcp = create_fonekstra_mcp(svc)
         tools = await mcp.list_tools()
         names = {t.name for t in tools}
-        assert len(tools) == 50  # 34 fon-mcp + 16 fonekstra
+        assert len(tools) == 70  # 34 fon-mcp + 36 fonekstra
+        assert "close_position" in names
+        assert {
+            "search_instruments",
+            "get_instrument_detail",
+            "find_funds_by_exposure",
+            "get_portfolio_scorecard",
+        }.issubset(names)
         assert {
             "get_portfolio_summary",
             "compare_portfolio_benchmarks",
             "get_portfolio_xray",
             "check_ips_compliance",
+            "screen_market_funds",
+            "simulate_fund_investment",
+            "backtest_fund_portfolio",
+            "find_similar_funds",
+            "get_market_overview",
+            "get_fund_full_dossier",
+            "list_portfolio_managers",
+            "get_manager_track_record",
+            "get_new_funds",
+            "get_fund_flows",
+            "get_founders_summary",
+            "compare_funds_detailed",
+            "manage_personal_watchlist",
+            "simulate_what_if_rebalance",
+            "stress_test_portfolio",
         }.issubset(names)
         assert {
             "get_fund_profile",
@@ -189,3 +211,127 @@ async def test_unified_mcp_exposes_50_tools(tmp_path) -> None:
             "get_fund_expenses",
             "get_expected_disclosures",
         }.issubset(names)
+
+        prompts = await mcp.list_prompts()
+        p_names = {p.name for p in prompts}
+        assert {
+            "portfolio_health_check",
+            "build_portfolio_strategy",
+            "fund_due_diligence",
+            "rebalance_advisor",
+        }.issubset(p_names)
+
+
+def test_cio_analytics_rebalance_stress_and_dossier(tmp_path) -> None:
+    from datetime import date, timedelta
+
+    from fonekstra._cio_analytics import (
+        get_fund_full_dossier,
+        get_market_overview,
+        simulate_what_if_rebalance,
+        stress_test_portfolio,
+    )
+    from fonekstra._screener import invalidate_screener_cache
+
+    cfg = _make_cfg(tmp_path)
+    with FonekstraService(cfg) as svc:
+        end_d = date(2026, 12, 20)
+        dates = [end_d - timedelta(days=i) for i in range(400, -1, -5)]
+        if dates[-1] != end_d:
+            dates.append(end_d)
+
+        def _seed(code: str, title: str, start_px: float, step: float, aum: float) -> None:
+            rows = [
+                {
+                    "date": d.isoformat(),
+                    "price": start_px + step * idx,
+                    "portfolio_size": aum + 1_000_000.0 * idx,
+                    "share_count": aum / (start_px + step * idx),
+                    "person_count": 500 + 5 * idx,
+                }
+                for idx, d in enumerate(dates)
+            ]
+            market_db.price_cache_set(
+                code, rows, start_date=dates[0].isoformat(), end_date=dates[-1].isoformat(), fund_type="YAT"
+            )
+            market_db.fund_catalog_upsert(
+                "YAT",
+                [{"fund_code": code, "title": title, "price": rows[-1]["price"], "portfolio_size": rows[-1]["portfolio_size"], "date": rows[-1]["date"]}],
+            )
+
+        _seed("AFT", "Ak Portföy Yeni Teknolojiler Yabancı Hisse Senedi Fonu", 1.0, 0.01, 200_000_000.0)
+        _seed("CPT", "Rota Portföy Teknoloji Fonu", 2.0, 0.02, 150_000_000.0)
+        _seed("TKM", "TEB Portföy Para Piyasası (TL) Fonu", 1.0, 0.005, 500_000_000.0)
+
+        for fc, title, founder, fee in (
+            ("AFT", "Ak Portföy Yeni Teknolojiler Yabancı Hisse Senedi Fonu", "Ak Portföy", 2.9),
+            ("CPT", "Rota Portföy Teknoloji Fonu", "Rota Portföy", 2.5),
+            ("TKM", "TEB Portföy Para Piyasası (TL) Fonu", "TEB Portföy", 1.0),
+        ):
+            market_db.fund_metadata_set(
+                fc,
+                {
+                    "fund_code": fc,
+                    "title": title,
+                    "founder": founder,
+                    "management_fee_annual": fee,
+                    "is_equity_intensive": False,
+                    "risk_value": 6 if fc != "TKM" else 1,
+                },
+            )
+
+        market_db.holdings_report_save(
+            {"report_id": "r1", "fund_code": "AFT", "report_date": "2026-11", "source_url": "u1", "parse_method": "pdf", "sum_weight_pct": 100.0, "confidence": "high"},
+            [{"canonical_id": "NVDA", "ticker": "NVDA", "raw_name": "NVIDIA", "asset_class": "equity_foreign", "weight_pct": 80.0},
+             {"canonical_id": "REPO", "raw_name": "Ters Repo", "asset_class": "repo", "weight_pct": 20.0}],
+        )
+        market_db.holdings_report_save(
+            {"report_id": "r2", "fund_code": "CPT", "report_date": "2026-11", "source_url": "u2", "parse_method": "pdf", "sum_weight_pct": 100.0, "confidence": "high"},
+            [{"canonical_id": "NVDA", "ticker": "NVDA", "raw_name": "NVIDIA", "asset_class": "equity_foreign", "weight_pct": 70.0},
+             {"canonical_id": "AAPL", "ticker": "AAPL", "raw_name": "APPLE", "asset_class": "equity_foreign", "weight_pct": 30.0}],
+        )
+        market_db.holdings_report_save(
+            {"report_id": "r3", "fund_code": "TKM", "report_date": "2026-11", "source_url": "u3", "parse_method": "pdf", "sum_weight_pct": 100.0, "confidence": "high"},
+            [{"canonical_id": "REPO", "raw_name": "Ters Repo", "asset_class": "repo", "weight_pct": 100.0}],
+        )
+
+        # Record buys at earlier lower price so selling triggers real FIFO gain + 17.5% stopaj
+        svc.record_transaction("CIO Test", "AFT", "BUY", "2026-01-15", 1000.0, 1.0)
+        svc.record_transaction("CIO Test", "CPT", "BUY", "2026-01-15", 500.0, 2.0)
+        svc.manage_ips_rules("CIO Test", "set", rule_type="max_ter_pct", max_pct=2.2)
+        invalidate_screener_cache()
+
+        # 1. Market overview
+        ov = get_market_overview(svc, scope="YAT", top_n=5)
+        assert ov["active_funds_count"] == 3
+        assert len(ov["categories"]) >= 2
+        assert len(ov["top_scored_overall"]) >= 1
+
+        # 2. Compact full dossier (no raw daily history bloat)
+        dos = get_fund_full_dossier(svc, "AFT", fetch_live=False)
+        assert dos["fund_code"] == "AFT"
+        assert "history" not in dos
+        assert dos["history_span"]["points"] == len(dates)
+        assert dos["scorecard"]["score"] is not None
+
+        # 3. What-if rebalance: rotate 50% into TKM (reduces NVDA overlap, fees, and IPS breach!)
+        reb = simulate_what_if_rebalance(
+            svc,
+            portfolio="CIO Test",
+            target_weights={"AFT": 50.0, "TKM": 50.0},
+            backtest_days=300,
+        )
+        assert reb["tax_impact"]["total_sell_tl"] > 0
+        assert reb["tax_impact"]["total_estimated_stopaj_tl"] > 0
+        assert reb["xray_comparison"]["after"]["weighted_management_fee_pct"] < reb["xray_comparison"]["before"]["weighted_management_fee_pct"]
+        assert reb["ips_comparison"] is not None
+        assert reb["ips_comparison"]["breaches_before"] == 1
+        assert reb["ips_comparison"]["breaches_after"] == 0
+        assert reb["backtest_comparison"]["after"] is not None
+
+        # 4. Stress test
+        st = stress_test_portfolio(svc, portfolio="CIO Test", days=300, custom_shocks={"equity_foreign": -10.0})
+        assert len(st["scenarios"]) == 6  # 5 default + 1 custom
+        glob_sc = next(s for s in st["scenarios"] if s["scenario"] == "global_equity_down_20pct")
+        assert glob_sc["estimated_impact_pct"] < -10.0
+        assert "max_drawdown_pct" in st["historical_stress"]

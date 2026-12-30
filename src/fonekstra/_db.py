@@ -2,11 +2,34 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+# Default recurring background monitor schedule (user-configurable via /api/v1/schedule).
+# Setting any numeric interval to 0 disables that monitor.
+DEFAULT_SCHEDULE_CONFIG: dict[str, Any] = {
+    "daily_prices_market_min": 10,     # İş saatleri (07-19 TRT), dk (0 veya 5..120)
+    "daily_prices_offhours_min": 30,   # Mesai dışı, dk (0 veya 15..360)
+    "benchmarks_hours": 24,            # Piyasa göstergeleri, saat (0 veya 6..168)
+    "kap_disclosures_hours": 6,        # KAP bildirim + olay güdümlü profil/ücret/yönetici takibi, saat (0 veya 1..72)
+    "monthly_pdr_hours": 24,           # Yeni aylık PDF kontrolü, saat (0 veya 6..168)
+    "auto_resolve_instruments": True,  # Yeni PDF gelince otomatik ISIN/sektör eşleme
+    "holdings_scope": "all",           # 'all' (önce portföy sonra tüm piyasa) | 'portfolio'
+    "holdings_history_months": 12,     # Geçmiş PDF derinliği (1..12 ay)
+}
+
+_SCHEDULE_BOUNDS: dict[str, tuple[int, int]] = {
+    "daily_prices_market_min": (5, 120),
+    "daily_prices_offhours_min": (15, 360),
+    "benchmarks_hours": (6, 168),
+    "kap_disclosures_hours": (1, 72),
+    "monthly_pdr_hours": (6, 168),
+    "holdings_history_months": (1, 12),
+}
 
 # Default Turkish CBK withholding tax (stopaj) schedule seeded on first open.
 # Users can freely edit/add rules or override per fund / per transaction.
@@ -134,6 +157,28 @@ class PortfolioDB:
                 self._conn.close()
                 self._conn = None
 
+    def checkpoint(self) -> None:
+        """Flush SQLite WAL safely into the main database file if open."""
+        with self._lock:
+            if self._conn is not None:
+                self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                self._conn.commit()
+
+    def checkpoint_and_backup(self, target_path: Path) -> bool:
+        """Create a consistent SQLite backup snapshot while keeping the live DB open."""
+        with self._lock:
+            if self._conn is None:
+                return False
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            self._conn.commit()
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            dst = sqlite3.connect(str(target_path))
+            try:
+                self._conn.backup(dst)
+            finally:
+                dst.close()
+            return True
+
     def _require(self) -> sqlite3.Connection:
         if self._conn is None:
             raise RuntimeError("PortfolioDB is not open — call open() first")
@@ -226,6 +271,18 @@ class PortfolioDB:
                 source     TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL,
                 PRIMARY KEY (series_key, date)
+            );
+
+            CREATE TABLE IF NOT EXISTS watchlist (
+                fund_code TEXT PRIMARY KEY,
+                notes     TEXT NOT NULL DEFAULT '',
+                added_at  TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key        TEXT PRIMARY KEY,
+                value_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             );
             """
         )
@@ -627,6 +684,52 @@ class PortfolioDB:
 
         return self.default_tax_rate_pct, "default_fallback"
 
+    def build_tax_resolver(self) -> Any:
+        """Preload tax overrides & rules once (2 queries) and return a fast in-memory resolver."""
+        overrides = self.list_tax_overrides()
+        rules = self.list_tax_rules()
+        ovr_map: dict[tuple[int, str], float] = {
+            (int(o["portfolio_id"]), str(o["fund_code"]).upper()): float(o["tax_rate_pct"])
+            for o in overrides
+        }
+        rules_by_class: dict[str, list[tuple[str, str | None, float]]] = {}
+        for r in rules:
+            cls_k = str(r["fund_class"]).strip().lower()
+            rules_by_class.setdefault(cls_k, []).append(
+                (
+                    str(r["effective_from"])[:10],
+                    str(r["effective_to"])[:10] if r.get("effective_to") else None,
+                    float(r["rate_pct"]),
+                )
+            )
+        for lst in rules_by_class.values():
+            lst.sort(key=lambda x: x[0], reverse=True)
+        default_rate = self.default_tax_rate_pct
+
+        def _resolve(
+            portfolio_id: int,
+            fund_code: str,
+            buy_date: str,
+            fund_class: str = "standard",
+            *,
+            tx_override: float | None = None,
+        ) -> tuple[float, str]:
+            if tx_override is not None:
+                return float(tx_override), "tx_override"
+            code = fund_code.strip().upper()
+            dt = buy_date.strip()[:10]
+            if portfolio_id and (int(portfolio_id), code) in ovr_map:
+                return ovr_map[(int(portfolio_id), code)], "portfolio_override"
+            if (0, code) in ovr_map:
+                return ovr_map[(0, code)], "fund_override"
+            for cls_cand in (fund_class.strip().lower(), "standard"):
+                for eff_from, eff_to, rate in rules_by_class.get(cls_cand, ()):
+                    if eff_from <= dt and (eff_to is None or eff_to >= dt):
+                        return rate, "auto_rule"
+            return default_rate, "default_fallback"
+
+        return _resolve
+
     # ------------------------------------------------------------------
     # IPS strategy rules
     # ------------------------------------------------------------------
@@ -863,3 +966,156 @@ class PortfolioDB:
                 [key, start_date.strip()[:10], end_date.strip()[:10]],
             ).fetchall()
             return [(str(r[0]), float(r[1])) for r in rows]
+
+    def benchmark_get_latest(self, series_key: str) -> tuple[str, float] | None:
+        key = series_key.strip().upper()
+        with self._lock:
+            con = self._require()
+            row = con.execute(
+                """
+                SELECT date, value FROM benchmark_series
+                WHERE series_key = ?
+                ORDER BY date DESC
+                LIMIT 1
+                """,
+                [key],
+            ).fetchone()
+            return (str(row[0]), float(row[1])) if row is not None else None
+
+    def benchmark_get_bounds(self, series_key: str) -> tuple[str, str, int] | None:
+        key = series_key.strip().upper()
+        with self._lock:
+            con = self._require()
+            row = con.execute(
+                """
+                SELECT MIN(date), MAX(date), COUNT(*) FROM benchmark_series
+                WHERE series_key = ?
+                """,
+                [key],
+            ).fetchone()
+            if row is None or not row[0] or not row[1] or int(row[2] or 0) == 0:
+                return None
+            return str(row[0]), str(row[1]), int(row[2])
+
+    # ------------------------------------------------------------------
+    # App Settings / Recurring Schedule Preferences
+    # ------------------------------------------------------------------
+
+    def get_schedule_config(self) -> dict[str, Any]:
+        """Return merged user schedule config (defaults when unset)."""
+        cfg = dict(DEFAULT_SCHEDULE_CONFIG)
+        with self._lock:
+            if self._conn is None:
+                return cfg
+            row = self._conn.execute(
+                "SELECT value_json FROM app_settings WHERE key = 'schedule'"
+            ).fetchone()
+            if row and row[0]:
+                try:
+                    stored = json.loads(str(row[0]))
+                    if isinstance(stored, dict):
+                        for k in DEFAULT_SCHEDULE_CONFIG:
+                            if k in stored:
+                                cfg[k] = stored[k]
+                except Exception:
+                    pass
+        return cfg
+
+    def update_schedule_config(self, patch: dict[str, Any]) -> dict[str, Any]:
+        """Validate, merge, and persist schedule preferences in ``app_settings``."""
+        current = self.get_schedule_config()
+        for k, raw in patch.items():
+            if k not in DEFAULT_SCHEDULE_CONFIG:
+                continue
+            if k == "auto_resolve_instruments":
+                current[k] = bool(raw)
+                continue
+            if k == "holdings_scope":
+                val_s = str(raw or "").strip().lower()
+                if val_s not in ("all", "portfolio"):
+                    raise ValueError("holdings_scope 'all' veya 'portfolio' olmalıdır")
+                current[k] = val_s
+                continue
+            try:
+                val = int(raw)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"{k} tam sayı olmalıdır") from exc
+            if k == "holdings_history_months":
+                lo, hi = _SCHEDULE_BOUNDS[k]
+                if val < lo or val > hi:
+                    raise ValueError(f"{k} değeri {lo}–{hi} arasında olmalıdır")
+                current[k] = val
+                continue
+            if val != 0:
+                lo, hi = _SCHEDULE_BOUNDS[k]
+                if val < lo or val > hi:
+                    raise ValueError(f"{k} değeri 0 (kapalı) veya {lo}–{hi} arasında olmalıdır")
+            current[k] = val
+
+        with self._lock:
+            con = self._require()
+            con.execute(
+                """
+                INSERT INTO app_settings (key, value_json, updated_at)
+                VALUES ('schedule', ?, ?)
+                ON CONFLICT (key) DO UPDATE SET
+                    value_json = excluded.value_json,
+                    updated_at = excluded.updated_at
+                """,
+                [json.dumps(current, ensure_ascii=False), _now_iso()],
+            )
+            con.commit()
+        return current
+
+    # ------------------------------------------------------------------
+    # Personal watchlist
+    # ------------------------------------------------------------------
+
+    def list_watchlist(self) -> list[dict[str, Any]]:
+        with self._lock:
+            con = self._require()
+            rows = con.execute(
+                "SELECT fund_code, notes, added_at FROM watchlist ORDER BY added_at DESC"
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def add_watchlist(self, fund_code: str, *, notes: str = "") -> dict[str, Any]:
+        code = fund_code.strip().upper()
+        if not code:
+            raise ValueError("fund_code boş olamaz")
+        now = _now_iso()
+        with self._lock:
+            con = self._require()
+            con.execute(
+                """
+                INSERT INTO watchlist (fund_code, notes, added_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT (fund_code) DO UPDATE SET
+                    notes = CASE WHEN excluded.notes <> '' THEN excluded.notes ELSE watchlist.notes END
+                """,
+                [code, notes.strip(), now],
+            )
+            con.commit()
+            row = con.execute(
+                "SELECT fund_code, notes, added_at FROM watchlist WHERE fund_code = ?",
+                [code],
+            ).fetchone()
+            return dict(row)
+
+    def remove_watchlist(self, fund_code: str) -> bool:
+        code = fund_code.strip().upper()
+        with self._lock:
+            con = self._require()
+            cur = con.execute("DELETE FROM watchlist WHERE fund_code = ?", [code])
+            con.commit()
+            return cur.rowcount > 0
+
+    def is_watchlisted(self, fund_code: str) -> bool:
+        code = fund_code.strip().upper()
+        with self._lock:
+            con = self._require()
+            row = con.execute(
+                "SELECT 1 FROM watchlist WHERE fund_code = ? LIMIT 1",
+                [code],
+            ).fetchone()
+            return row is not None
