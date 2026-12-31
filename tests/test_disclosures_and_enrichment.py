@@ -175,3 +175,42 @@ def test_disclosures_notifications_and_real_allocation_history(tmp_path: Path) -
         mock_profile.reset_mock()
         enricher._react_to_new_disclosures("AFT")
         assert mock_profile.call_count == 0
+
+
+def test_holdings_candidates_never_stall_past_60_exempt_funds(tmp_path: Path) -> None:
+    """Regression: 70+ PDR-exempt top-AUM funds must NOT starve funds #71+ and persist across restarts."""
+    cfg = FonekstraSettings(
+        portfolio_db=str(tmp_path / "portfolio.sqlite"),
+        market_db=str(tmp_path / "market.duckdb"),
+        attachments_dir=str(tmp_path / "attachments"),
+        tefas_min_interval_seconds=0.0,
+        kap_min_interval_seconds=0.0,
+    )
+    with FonekstraService(cfg) as svc:
+        today_s = date.today().isoformat()
+        with market_db.cursor() as con:
+            for i in range(75):
+                code = f"F{i:02d}"
+                aum = float((100 - i) * 1_000_000)
+                con.execute(
+                    """
+                    INSERT INTO fund_catalog (fund_code, title, fund_type, price, portfolio_size, latest_date, cached_at)
+                    VALUES (?, ?, 'YAT', 1.0, ?, CAST(? AS DATE), CURRENT_TIMESTAMP)
+                    """,
+                    [code, f"Test Fon {i}", aum, today_s],
+                )
+
+        enricher = BackgroundEnricher(svc)
+        # Mark the top 70 largest-AUM funds as PDR-exempt (persisted in DuckDB)
+        for i in range(70):
+            enricher._persist_no_pdr(f"F{i:02d}")
+
+        cands = enricher._query_market_holdings_candidates(target_months=12, limit=10)
+        cand_codes = [c for c, _cnt in cands]
+        assert cand_codes == ["F70", "F71", "F72", "F73", "F74"]
+
+        # Simulate server restart with a brand-new BackgroundEnricher instance
+        enricher2 = BackgroundEnricher(svc)
+        cands2 = enricher2._query_market_holdings_candidates(target_months=12, limit=10)
+        assert [c for c, _cnt in cands2] == ["F70", "F71", "F72", "F73", "F74"]
+        assert len(enricher2.no_pdr_funds()) == 70

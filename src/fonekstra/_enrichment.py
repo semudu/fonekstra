@@ -85,8 +85,64 @@ class BackgroundEnricher:
         self._last_user_activity = time.monotonic()
 
     def no_pdr_funds(self) -> set[str]:
+        """Return confirmed PDR-exempt fund codes (in-memory + persisted DuckDB cache)."""
+        self._load_persisted_no_pdr_once()
         with self._lock:
             return set(self._no_pdr_funds)
+
+    def _ensure_holdings_skip_schema(self, con: Any) -> None:
+        con.execute(
+            """
+            CREATE TABLE IF NOT EXISTS holdings_skip_cache (
+                fund_code  VARCHAR NOT NULL PRIMARY KEY,
+                reason     VARCHAR NOT NULL DEFAULT 'no_pdr',
+                checked_at TIMESTAMPTZ NOT NULL
+            )
+            """
+        )
+
+    def _load_persisted_no_pdr_once(self) -> None:
+        """Hydrate ``_no_pdr_funds`` from DuckDB once per DB file (30-day TTL for exempt funds)."""
+        db_sig = getattr(market_db, "_db_path", None) or "__default__"
+        with self._lock:
+            if getattr(self, "_no_pdr_loaded_db", None) == db_sig:
+                return
+        try:
+            with market_db.cursor() as con:
+                self._ensure_holdings_skip_schema(con)
+                rows = con.execute(
+                    """
+                    SELECT UPPER(fund_code)
+                    FROM holdings_skip_cache
+                    WHERE checked_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+                    """
+                ).fetchall()
+            codes = {str(r[0]).upper() for r in rows if r and r[0]}
+            with self._lock:
+                self._no_pdr_funds.update(codes)
+                self._no_pdr_loaded_db = db_sig
+        except Exception as exc:
+            logger.debug("Persisted no-PDR load skipped: %s", exc)
+
+    def _persist_no_pdr(self, code: str, reason: str = "no_pdr") -> None:
+        c = code.strip().upper()
+        with self._lock:
+            self._no_pdr_funds.add(c)
+        try:
+            with market_db.cursor() as con:
+                self._ensure_holdings_skip_schema(con)
+                con.execute(
+                    """
+                    INSERT INTO holdings_skip_cache (fund_code, reason, checked_at)
+                    VALUES (?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT (fund_code) DO UPDATE SET
+                        reason = excluded.reason,
+                        checked_at = excluded.checked_at
+                    """,
+                    [c, reason],
+                )
+        except Exception as exc:
+            logger.debug("Persist no-PDR skipped for %s: %s", c, exc)
 
     def _set_state(self, **kwargs: Any) -> None:
         with self._lock:
@@ -281,7 +337,9 @@ class BackgroundEnricher:
         self, codes: list[str] | None = None, *, limit: int = 30
     ) -> list[str]:
         """Return active fund codes missing KAP profile (``founder`` empty), excluding cooldown."""
-        fetch_lim = max(int(limit) * 3, 50)
+        # Never cap SQL at a small number (e.g. 50) before Python cooldown filtering,
+        # otherwise 50+ failing/cooldown funds would starve all remaining funds.
+        fetch_lim = max(int(limit) * 3, 5000)
         try:
             with market_db.cursor() as con:
                 if codes is not None:
@@ -353,7 +411,7 @@ class BackgroundEnricher:
         self, codes: list[str] | None = None, *, limit: int = 15
     ) -> list[str]:
         """Return active fund codes missing TEFAS official details (both ``risk_value`` & ``tefas_status`` empty)."""
-        fetch_lim = max(int(limit) * 3, 50)
+        fetch_lim = max(int(limit) * 3, 5000)
         try:
             with market_db.cursor() as con:
                 if codes is not None:
@@ -435,8 +493,11 @@ class BackgroundEnricher:
         limit: int = 20,
     ) -> list[tuple[str, int]]:
         """Return active market funds needing KAP PDFs, prioritizing 0-report funds first (largest AUM first)."""
+        self._load_persisted_no_pdr_once()
         excl = exclude or set()
-        fetch_lim = max(int(limit) * 3, 60)
+        # Scan across all active funds (typically ~2.5k rows, <2ms in DuckDB) so 60+ PDR-exempt
+        # Serbest/BES funds at the top of the AUM ranking never starve remaining funds.
+        fetch_lim = max(int(limit) * 3, 5000)
         try:
             with market_db.cursor() as con:
                 cat_cnt = int(con.execute("SELECT COUNT(*) FROM fund_catalog").fetchone()[0] or 0)
@@ -606,10 +667,17 @@ class BackgroundEnricher:
                 with self._lock:
                     self._holdings_checked_session += 1
                     self._holdings_work_seconds_session += elapsed
-                    if cnt == 0:
-                        self._no_pdr_funds.add(code)
-                    else:
+                    if cnt > 0:
                         self._exhausted_holdings.add(code)
+                if cnt == 0:
+                    # Only mark permanently PDR-exempt on genuine "no PDR" responses, not transient network errors
+                    low_err = err_msg.lower()
+                    is_transient = any(
+                        tok in low_err
+                        for tok in ("timeout", "timed out", "disconnected", "502", "503", "504", "429", "connection")
+                    )
+                    if not is_transient:
+                        self._persist_no_pdr(code, reason="no_pdr")
                 if cnt == 0 and tier == "portföy" and err_msg:
                     record_activity(
                         "Zenginleştirme",
@@ -971,8 +1039,12 @@ class BackgroundEnricher:
                         )
                     return True
                 if isinstance(res, dict) and res.get("error"):
-                    with self._lock:
-                        self._no_pdr_funds.add(code)
+                    low_err = str(res.get("error") or "").lower()
+                    if not any(
+                        tok in low_err
+                        for tok in ("timeout", "timed out", "disconnected", "502", "503", "504", "429", "connection")
+                    ):
+                        self._persist_no_pdr(code, reason="no_pdr")
             except Exception as exc:
                 logger.debug("Daily latest PDR check skipped for %s: %s", code, exc)
             return False
@@ -1073,36 +1145,47 @@ class BackgroundEnricher:
 
         pdf_delay_s = max(1.5, float(self._item_delay_s))
         while not self._stop_event.is_set():
-            if self._pause_event.is_set() or self._should_yield():
-                self._set_state(holdings_running=False, holdings_fund=None, holdings_action="")
-                if self._stop_event.wait(1.5):
-                    break
-                continue
+            try:
+                if self._pause_event.is_set() or self._should_yield():
+                    self._set_state(holdings_running=False, holdings_fund=None, holdings_action="")
+                    if self._stop_event.wait(1.5):
+                        break
+                    continue
 
-            _open_funds, priority_codes = self._priority_funds()
-            did_work = False
+                _open_funds, priority_codes = self._priority_funds()
+                did_work = False
 
-            if self._check_latest_pdr_step(priority_codes):
-                did_work = True
-                if self._stop_event.wait(pdf_delay_s):
-                    break
+                if self._check_latest_pdr_step(priority_codes):
+                    did_work = True
+                    if self._stop_event.wait(pdf_delay_s):
+                        break
 
-            checked_before = self._holdings_checked_session
-            if self._enrich_one_holdings_step(priority_codes) or (
-                self._holdings_checked_session > checked_before
-            ):
-                did_work = True
-                if self._stop_event.wait(pdf_delay_s):
-                    break
+                checked_before = self._holdings_checked_session
+                if self._enrich_one_holdings_step(priority_codes) or (
+                    self._holdings_checked_session > checked_before
+                ):
+                    did_work = True
+                    if self._stop_event.wait(pdf_delay_s):
+                        break
 
-            if self._resolve_instruments_step(limit=8):
-                did_work = True
-                if self._stop_event.wait(pdf_delay_s):
-                    break
+                if self._resolve_instruments_step(limit=8):
+                    did_work = True
+                    if self._stop_event.wait(pdf_delay_s):
+                        break
 
-            if not did_work:
-                self._set_state(holdings_running=False, holdings_fund=None, holdings_action="")
-                if self._stop_event.wait(min(30.0, self._idle_sleep_s)):
+                if not did_work:
+                    self._set_state(holdings_running=False, holdings_fund=None, holdings_action="")
+                    if self._stop_event.wait(min(30.0, self._idle_sleep_s)):
+                        break
+            except Exception as exc:
+                logger.warning("Holdings worker cycle recovered from error: %s", exc)
+                self._set_state(
+                    holdings_running=False,
+                    holdings_fund=None,
+                    holdings_action="",
+                    last_error=str(exc),
+                )
+                if self._stop_event.wait(5.0):
                     break
 
         self._set_state(holdings_running=False, holdings_fund=None, holdings_action="")
