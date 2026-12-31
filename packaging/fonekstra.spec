@@ -16,6 +16,7 @@ datas = [
 ]
 datas += collect_data_files("tzdata")
 datas += collect_data_files("fon_mcp")
+datas += collect_data_files("webview")
 
 hiddenimports = [
     "uvicorn.logging",
@@ -32,6 +33,7 @@ hiddenimports += collect_submodules("fon_mcp")
 hiddenimports += collect_submodules("kap_client")
 hiddenimports += collect_submodules("tefas_client")
 hiddenimports += collect_submodules("mcp")
+hiddenimports += collect_submodules("webview")
 if sys.platform == "darwin":
     hiddenimports += ["objc", "Foundation", "Vision"]  # OCR (fonekstra/_ocr.py)
 

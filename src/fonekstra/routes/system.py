@@ -260,3 +260,14 @@ def register(mcp_server: Any, service: FonekstraService, started_at: float) -> N
             return JSONResponse(res)
         except Exception as exc:
             return error_response(exc)
+
+    @mcp_server.custom_route("/api/v1/system/window/show", methods=["POST"])
+    async def api_show_native_window(_request: Request) -> JSONResponse:
+        try:
+            cb = getattr(service, "_show_window_callback", None)
+            if callable(cb):
+                cb()
+                return JSONResponse({"shown": True})
+            return JSONResponse({"shown": False})
+        except Exception as exc:
+            return error_response(exc)

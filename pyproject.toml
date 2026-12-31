@@ -50,6 +50,7 @@ dependencies = [
     "cryptography>=43.0",
     "pystray>=0.19.5",
     "pillow>=10.0",
+    "pywebview>=5.3",
     # Taranmış KAP duyurularını okumak için macOS OCR'ı (Windows'ta yerleşik, Linux'ta Tesseract).
     "pyobjc-framework-Vision>=10; sys_platform == 'darwin'",
 ]

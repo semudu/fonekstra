@@ -58,6 +58,26 @@ def is_daemon_healthy(host: str = "127.0.0.1", port: int = 8780, timeout: float 
         return False
 
 
+def request_running_window_show(
+    host: str = "127.0.0.1", port: int = 8780, timeout: float = 1.5
+) -> bool:
+    """Ask an already-running native Fonekstra desktop daemon to show & focus its window."""
+    import json
+
+    probe_host = "127.0.0.1" if host in ("0.0.0.0", "::", "") else host
+    url = f"http://{probe_host}:{port}/api/v1/system/window/show"
+    req = urllib.request.Request(url, data=b"{}", method="POST")
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            if resp.status == 200:
+                payload = json.loads(resp.read().decode("utf-8") or "{}")
+                return bool(payload.get("shown"))
+    except Exception:
+        return False
+    return False
+
+
 def wait_for_daemon(
     host: str = "127.0.0.1", port: int = 8780, timeout_s: float = 15.0
 ) -> bool:
@@ -128,8 +148,102 @@ def _find_chromium_binary() -> str | None:
     return None
 
 
+_WINDOW_TITLE_TOKEN = "fonekstra —"
+
+
+def _focus_existing_window() -> bool:
+    """If a Fonekstra app/browser window is already open, restore and focus it instead of opening a duplicate."""
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            found_hwnd: list[int] = []
+
+            enum_proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            def _cb(hwnd: int, _lparam: int) -> bool:
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                length = user32.GetWindowTextLengthW(hwnd)
+                if length <= 0:
+                    return True
+                buf = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buf, length + 1)
+                if _WINDOW_TITLE_TOKEN in buf.value.lower():
+                    found_hwnd.append(hwnd)
+                    return False  # stop enumeration on first match
+                return True
+
+            user32.EnumWindows(enum_proc_t(_cb), 0)
+            if not found_hwnd:
+                return False
+
+            hwnd = found_hwnd[0]
+            sw_restore = 9
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, sw_restore)
+            else:
+                user32.ShowWindow(hwnd, 5)  # SW_SHOW
+            user32.BringWindowToTop(hwnd)
+            # Bypass Windows foreground lock gracefully if tray process isn't foreground
+            fg_hwnd = user32.GetForegroundWindow()
+            cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+            fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+            attached = False
+            if fg_tid and fg_tid != cur_tid:
+                attached = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+            try:
+                user32.SetForegroundWindow(hwnd)
+            finally:
+                if attached:
+                    user32.AttachThreadInput(cur_tid, fg_tid, False)
+            return True
+        except Exception as exc:
+            logger.debug("Windows existing-window focus failed: %s", exc)
+            return False
+
+    if sys.platform == "darwin":
+        try:
+            script = (
+                'tell application "System Events"\n'
+                '  repeat with p in (every process whose background only is false)\n'
+                '    try\n'
+                '      repeat with w in (every window of p)\n'
+                '        if name of w contains "fonekstra —" then\n'
+                '          set frontmost of p to true\n'
+                '          perform action "AXRaise" of w\n'
+                '          return "OK"\n'
+                '        end if\n'
+                '      end repeat\n'
+                '    end try\n'
+                '  end repeat\n'
+                'end tell\n'
+                'return "NONE"'
+            )
+            proc = subprocess.run(
+                ["osascript", "-e", script], capture_output=True, text=True, timeout=2.0, check=False
+            )
+            return proc.stdout.strip() == "OK"
+        except Exception:
+            return False
+
+    # Linux (X11 wmctrl if installed)
+    wmctrl = shutil.which("wmctrl")
+    if wmctrl:
+        try:
+            proc = subprocess.run([wmctrl, "-a", _WINDOW_TITLE_TOKEN], timeout=1.5, check=False)
+            return proc.returncode == 0
+        except Exception:
+            return False
+    return False
+
+
 def open_ui(url: str = "http://127.0.0.1:8780", *, app_mode: bool = True) -> bool:
-    """Open the Fonekstra UI in a sleek frameless ``--app`` window, falling back to default browser."""
+    """Focus an existing Fonekstra window if open; otherwise open a sleek ``--app`` window."""
+    if _focus_existing_window():
+        return True
     if app_mode:
         browser = _find_chromium_binary()
         if browser:

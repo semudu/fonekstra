@@ -44,8 +44,8 @@ Name: "mcpauto"; Description: "Kurulu YZ araçlarına (Claude, Codex, Antigravit
 Source: "..\..\dist\Fonekstra\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Comment: "Yerel Yatırım Fonu Portföy Takipçisi"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; Comment: "Yerel Yatırım Fonu Portföy Takipçisi"
+Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "Fonekstra.Desktop.App"; Comment: "Yerel Yatırım Fonu Portföy Takipçisi"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; AppUserModelID: "Fonekstra.Desktop.App"; Tasks: desktopicon; Comment: "Yerel Yatırım Fonu Portföy Takipçisi"
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Fonekstra"; ValueData: """{app}\{#MyAppExeName}"" --background"; Flags: uninsdeletevalue; Tasks: autostart

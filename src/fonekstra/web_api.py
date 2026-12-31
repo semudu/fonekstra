@@ -81,7 +81,12 @@ def create_fonekstra_app(
             path = request.url.path
             if request.method == "OPTIONS":
                 return await call_next(request)
-            if path in ("/health", "/api/v1/security/status", "/api/v1/security/unlock"):
+            if path in (
+                "/health",
+                "/api/v1/security/status",
+                "/api/v1/security/unlock",
+                "/api/v1/system/window/show",
+            ):
                 return await call_next(request)
 
             if path.startswith("/mcp"):
