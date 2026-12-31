@@ -1164,6 +1164,21 @@ def load_holdings_history(fund_code: str, *, limit: int = 12) -> list[dict[str, 
     return reports
 
 
+def attach_report_exposures(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Give every report its own sector/country/class breakdown, so the UI follows the selection."""
+    from fonekstra._exposure import compute_fund_exposure_breakdown
+
+    for idx, report in enumerate(history):
+        report["exposure_breakdown"] = compute_fund_exposure_breakdown(
+            report["fund_code"],
+            max_depth=2,
+            prefetched_items=report["holdings"],
+            # En güncel rapor alt fonların da güncel halini kullanır.
+            as_of=report["report_date"] if idx else None,
+        )
+    return history
+
+
 def _unverified_breaks(code: str, history: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if not history:
         return []
@@ -1179,6 +1194,7 @@ def get_fund_detail(
     fund_code: str,
     *,
     fetch_live: bool = True,
+    with_report_exposures: bool = False,
 ) -> dict[str, Any]:
     """Build complete local-first detail payload for a single TEFAS/KAP fund."""
     code = fund_code.strip().upper()
@@ -1426,7 +1442,7 @@ def get_fund_detail(
         "allocation_named": allocation_named,
         "allocation_history": allocation_history,
         "holdings_report": holdings_report,
-        "holdings_history": holdings_history,
+        "holdings_history": attach_report_exposures(holdings_history) if with_report_exposures else holdings_history,
         "exposure_breakdown": exposure_breakdown,
         "recent_disclosures": recent_disclosures,
         "user_transactions": user_txs,

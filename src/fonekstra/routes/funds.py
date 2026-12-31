@@ -30,6 +30,7 @@ from fonekstra._instruments import (
 )
 from fonekstra._managers import get_manager_detail, list_portfolio_managers
 from fonekstra._screener import (
+    attach_report_exposures,
     export_screener_csv,
     get_fund_detail,
     load_holdings_history,
@@ -325,7 +326,9 @@ def register(mcp_server: Any, service: FonekstraService) -> None:
             code = str(request.path_params["fund_code"]).strip().upper()
             fetch_live = parse_bool(request.query_params.get("fetch_live"), True)
             res = await anyio.to_thread.run_sync(
-                lambda: get_fund_detail(service, code, fetch_live=fetch_live)
+                lambda: get_fund_detail(
+                    service, code, fetch_live=fetch_live, with_report_exposures=True
+                )
             )
             return JSONResponse(res)
         except Exception as exc:
@@ -384,7 +387,7 @@ def register(mcp_server: Any, service: FonekstraService) -> None:
                     if not res.get("holdings"):
                         break
                     fetched += 1
-                history = load_holdings_history(code, limit=12)
+                history = attach_report_exposures(load_holdings_history(code, limit=12))
                 return {
                     "fund_code": code,
                     "fetched": fetched,

@@ -373,6 +373,7 @@ export interface FundHoldingsReport {
   confidence?: string;
   holdings?: FundHoldingItem[];
   exited_holdings?: ExitedHoldingItem[];
+  exposure_breakdown?: FundExposureBreakdown | null;
 }
 
 export interface NamedAllocation {

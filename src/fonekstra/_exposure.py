@@ -67,16 +67,20 @@ _INDEX_CACHE: tuple[float, int, dict[str, dict[str, Any]]] | None = None
 _INDEX_TTL_S = 90.0
 
 
-def _load_latest_holdings_raw(con: Any, fund_code: str) -> list[dict[str, Any]]:
+def _load_latest_holdings_raw(
+    con: Any, fund_code: str, as_of: str | None = None
+) -> list[dict[str, Any]]:
+    """Holdings of the newest report, or of the newest one dated on/before *as_of*."""
+    until = "AND CAST(report_date AS VARCHAR) <= ?" if as_of else ""
     rep = con.execute(
-        """
+        f"""
         SELECT report_id
         FROM fund_holdings_report
-        WHERE UPPER(fund_code) = ?
+        WHERE UPPER(fund_code) = ? {until}
         ORDER BY COALESCE(report_date, '') DESC, parsed_at DESC
         LIMIT 1
         """,
-        [fund_code.upper()],
+        [fund_code.upper(), *([as_of] if as_of else [])],
     ).fetchone()
     if not rep:
         return []
@@ -103,16 +107,17 @@ def _load_latest_holdings_raw(con: Any, fund_code: str) -> list[dict[str, Any]]:
     ]
 
 
-def _load_tefas_alloc_raw(con: Any, fund_code: str) -> dict[str, float]:
+def _load_tefas_alloc_raw(con: Any, fund_code: str, as_of: str | None = None) -> dict[str, float]:
+    until = "AND CAST(date AS VARCHAR) <= ?" if as_of else ""
     row = con.execute(
-        """
+        f"""
         SELECT asset_json
         FROM allocation_cache
-        WHERE UPPER(fund_code) = ?
+        WHERE UPPER(fund_code) = ? {until}
         ORDER BY date DESC
         LIMIT 1
         """,
-        [fund_code.upper()],
+        [fund_code.upper(), *([as_of] if as_of else [])],
     ).fetchone()
     if not row or not row[0]:
         return {}
@@ -135,12 +140,14 @@ def compute_fund_exposure_breakdown(
     *,
     max_depth: int = 2,
     prefetched_items: list[dict[str, Any]] | None = None,
+    as_of: str | None = None,
 ) -> dict[str, Any]:
     """Compute look-through sector, country, asset-class, and instrument breakdown for *fund_code*.
 
     When a holding is itself a domestic TEFAS fund (``linked_fund_code``), recursively expands
     its holdings via its parsed KAP PDF (depth up to *max_depth*, cycle-safe) or falls back to
     its latest TEFAS ``allocation_cache`` so Fund-of-Funds get realistic look-through charts.
+    With *as_of*, sub-funds are expanded with what they held on that date, not today.
     """
     ensure_instrument_schema()
     root_code = fund_code.strip().upper()
@@ -194,7 +201,7 @@ def compute_fund_exposure_breakdown(
             enriched = raw_override
         else:
             with market_db.cursor() as con:
-                raw = _load_latest_holdings_raw(con, code)
+                raw = _load_latest_holdings_raw(con, code, as_of)
             enriched = enrich_holding_items(raw) if raw else []
 
         if not enriched:
@@ -209,7 +216,7 @@ def compute_fund_exposure_breakdown(
             linked = str(it.get("linked_fund_code") or "").strip().upper()
             if linked and depth < max_depth and linked not in visited:
                 with market_db.cursor() as con:
-                    child_raw = _load_latest_holdings_raw(con, linked)
+                    child_raw = _load_latest_holdings_raw(con, linked, as_of)
                 if child_raw:
                     lookthrough_funds.append(
                         {"fund_code": linked, "weight_pct": round(w_eff, 2), "source": "kap_pdf"}
@@ -223,7 +230,7 @@ def compute_fund_exposure_breakdown(
                     )
                     continue
                 with market_db.cursor() as con:
-                    child_alloc = _load_tefas_alloc_raw(con, linked)
+                    child_alloc = _load_tefas_alloc_raw(con, linked, as_of)
                 if child_alloc:
                     lookthrough_funds.append(
                         {"fund_code": linked, "weight_pct": round(w_eff, 2), "source": "tefas_alloc"}

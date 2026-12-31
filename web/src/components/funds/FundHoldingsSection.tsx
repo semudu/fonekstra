@@ -49,6 +49,9 @@ export function FundHoldingsSection({
   const items = activeReport?.holdings ?? [];
   const exited = activeReport?.exited_holdings ?? [];
   const hasPrev = selectedIdx < effectiveReports.length - 1;
+  // Yoğunlaşma seçili rapora aittir; sayfa geneli değer yalnızca en güncel rapor için geçerli.
+  const breakdown =
+    activeReport?.exposure_breakdown ?? (selectedIdx === 0 ? exposureBreakdown : null) ?? null;
 
   const grouped = useMemo(() => {
     const map = new Map<string, { key: string; label: string; totalPct: number; items: FundHoldingItem[] }>();
@@ -76,15 +79,15 @@ export function FundHoldingsSection({
   };
 
   const exposureRows = useMemo(() => {
-    if (!exposureBreakdown) return [];
+    if (!breakdown) return [];
     const list =
       exposureTab === "sectors"
-        ? exposureBreakdown.sectors
+        ? breakdown.sectors
         : exposureTab === "countries"
-          ? exposureBreakdown.countries
-          : exposureBreakdown.asset_classes;
+          ? breakdown.countries
+          : breakdown.asset_classes;
     return list.slice(0, 10);
-  }, [exposureBreakdown, exposureTab]);
+  }, [breakdown, exposureTab]);
 
   const exposureChartOption = useMemo<EChartsOption>(() => {
     if (!exposureRows.length) return {};
@@ -143,10 +146,10 @@ export function FundHoldingsSection({
   }, [exposureRows, dark]);
 
   const hasExposureChart =
-    Boolean(exposureBreakdown) &&
-    ((exposureBreakdown?.sectors.length ?? 0) > 0 ||
-      (exposureBreakdown?.countries.length ?? 0) > 0 ||
-      (exposureBreakdown?.asset_classes.length ?? 0) > 0);
+    Boolean(breakdown) &&
+    ((breakdown?.sectors.length ?? 0) > 0 ||
+      (breakdown?.countries.length ?? 0) > 0 ||
+      (breakdown?.asset_classes.length ?? 0) > 0);
 
   return (
     <div className="card overflow-hidden">
@@ -289,12 +292,12 @@ export function FundHoldingsSection({
                 </div>
               </div>
 
-              {(exposureBreakdown?.lookthrough_funds?.length ?? 0) > 0 && (
+              {(breakdown?.lookthrough_funds?.length ?? 0) > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-teal-500/8 border border-teal-500/20 text-[11px] text-[var(--fg-muted)]">
                   <span className="font-semibold text-teal-600 dark:text-teal-300">
                     Dolaylı fon içeriği dahil:
                   </span>
-                  {exposureBreakdown!.lookthrough_funds.slice(0, 6).map((lf) => (
+                  {breakdown!.lookthrough_funds.slice(0, 6).map((lf) => (
                     <button
                       key={lf.fund_code}
                       type="button"
@@ -313,9 +316,9 @@ export function FundHoldingsSection({
                       <span className="text-[var(--fg-subtle)]">%{lf.weight_pct.toFixed(1)}</span>
                     </button>
                   ))}
-                  {exposureBreakdown!.lookthrough_funds.length > 6 && (
+                  {breakdown!.lookthrough_funds.length > 6 && (
                     <span className="text-[10.5px] text-[var(--fg-subtle)]">
-                      +{exposureBreakdown!.lookthrough_funds.length - 6} fon
+                      +{breakdown!.lookthrough_funds.length - 6} fon
                     </span>
                   )}
                 </div>

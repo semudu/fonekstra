@@ -5,6 +5,7 @@ Bu proje [Anlamsal Sürümleme (SemVer)](https://semver.org/lang/tr/) standardı
 ## [Unreleased]
 
 ### Düzeltildi
+- Fon detayında eski bir portföy raporu seçilince sektör, ülke ve tür yoğunlaşması da o rapora göre güncelleniyor.
 - Hızlı arama, "içeren fonlar" indeksi kurulurken "Aranıyor…" durumunda takılmıyor.
 - Birim pay bölünmesi yaşayan fonlarda getiri, risk ve grafikler düzeltilmiş fiyattan hesaplanıyor.
   Sıçramalar arka planda KAP duyurusuyla doğrulanıyor: bildirim metni, PDF eki veya taranmış
