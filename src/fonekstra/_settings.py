@@ -31,9 +31,11 @@ class FonekstraSettings(BaseSettings):
     allowed_hosts: list[str] = []
 
     sync_enabled: bool = True
-    sync_backfill_days: int = 365
+    sync_backfill_days: int = 1825
     tefas_min_interval_seconds: float = 10.5
     kap_min_interval_seconds: float = 1.0
+    # Arka plan işlerinin KAP istekleri arasındaki bekleme (ekrandan yapılanları etkilemez).
+    kap_background_interval_seconds: float = 5.0
 
     evds_api_key: str = ""
     default_tax_rate_pct: float = 17.5

@@ -511,4 +511,5 @@ export interface AlertsResponse {
     [k: string]: unknown;
   }>;
   recent_important: NotificationAlertItem[];
+  seen_ids?: string[];
 }

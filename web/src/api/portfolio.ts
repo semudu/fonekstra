@@ -191,6 +191,13 @@ export const portfolioApi = {
       body: JSON.stringify({ outcome_notes: outcomeNotes }),
     }),
 
+  markAlertsSeen: (ids: string[]) =>
+    req<{ seen_ids: string[] }>("/api/v1/alerts/seen", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids }),
+    }),
+
   getAlerts: (portfolio: string | null, daysBack = 45, fetchLive = false) =>
     req<AlertsResponse>(
       `/api/v1/alerts${qs({ portfolio, days_back: daysBack, fetch_live: fetchLive })}`

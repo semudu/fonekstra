@@ -15,6 +15,7 @@ from fon_mcp._portable import export_warehouse, import_warehouse
 from fon_mcp._rate_limit import Priority
 from fon_mcp._settings import Settings as FonMcpSettings
 
+from fonekstra import _history_edge, _kap_queue, _split_verify, _splits
 from fonekstra._benchmarks import import_cpi_csv
 from fonekstra._csv_io import export_transactions_csv, import_transactions_csv
 from fonekstra._db import PortfolioDB
@@ -23,6 +24,7 @@ from fonekstra._hydration import PortfolioHydrator, compute_open_and_closed_fund
 from fonekstra._screener import load_universe
 from fonekstra._security import SecurityManager
 from fonekstra._settings import FonekstraSettings, get_settings
+from fonekstra._tefas_window import windowed
 from fonekstra.services import market_queries, valuation
 
 logger = logging.getLogger(__name__)
@@ -51,6 +53,13 @@ class FonekstraService:
         )
         fon_mcp_settings._settings = market_cfg
         self.market_engine = FonEngine(market_cfg)
+        _kap_queue.install(
+            self.market_engine, background_interval=self.cfg.kap_background_interval_seconds
+        )
+        self.market_engine.sync._tefas_cls = windowed(self.market_engine.sync._tefas_cls)
+        _history_edge.install(self.market_engine)  # teknik borç: TECH_DEBT.md
+        _splits.install()
+        _split_verify.install(self.market_engine)
         self.hydrator = PortfolioHydrator(self)
         self.enricher = BackgroundEnricher(self)
         self._tools_cache: dict[str, Any] | None = None
@@ -207,10 +216,12 @@ class FonekstraService:
             portfolio_id=int(pf["id"]),
             fund_code=code,
         )
+        # Bölünme öncesi/sonrası kayıtlar aynı birimde toplanır, işlem tarihinin birimine çevrilir.
         open_before = sum(
             float(t["units"]) if t["tx_type"] == "BUY" else -float(t["units"])
-            for t in existing_txs
+            for t in _splits.to_current_units(existing_txs)
         )
+        open_before = _splits.units_on(code, open_before, resolved_date)
         if abs(open_before) < 1e-6:
             open_before = 0.0
 
@@ -544,9 +555,16 @@ class FonekstraService:
         days_back: int = 45,
         fetch_live: bool = False,
     ) -> dict[str, Any]:
-        return valuation.get_portfolio_alerts(
+        res = valuation.get_portfolio_alerts(
             self, portfolio, days_back=days_back, fetch_live=fetch_live
         )
+        res["seen_ids"] = self.portfolio_db.get_seen_alerts()
+        return res
+
+    def mark_alerts_seen(self, ids: list[str]) -> list[str]:
+        kept = self.portfolio_db.add_seen_alerts(ids)
+        self._seal()
+        return kept
 
     # ------------------------------------------------------------------
     # Tax rules & overrides

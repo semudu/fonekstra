@@ -25,6 +25,7 @@ from fonekstra._fund_classifier import (
 )
 from fonekstra._metrics import compute_twr_series, compute_xirr
 from fonekstra._screener import _parse_alloc_assets, fetch_sparklines_1y
+from fonekstra._splits import to_current_units
 from fonekstra._xray import build_portfolio_xray, evaluate_ips_rules
 from fonekstra.services.market_queries import (
     build_bulk_price_lookup,
@@ -85,7 +86,7 @@ def _load_position_changes_and_allocs(
             rows = con.execute(
                 f"""
                 SELECT fund_code, CAST(date AS VARCHAR) AS d, price
-                FROM price_cache
+                FROM price_adj
                 WHERE fund_code IN ({ph})
                   AND date >= CAST(? AS DATE)
                   AND price IS NOT NULL AND price > 0
@@ -286,11 +287,13 @@ def get_portfolio_summary(
 
     if portfolio is not None:
         pf = service.resolve_portfolio(portfolio)
-        txs = service.portfolio_db.list_transactions(portfolio_id=int(pf["id"]), end_date=as_of_str)
+        txs = to_current_units(
+            service.portfolio_db.list_transactions(portfolio_id=int(pf["id"]), end_date=as_of_str)
+        )
         scope_name = pf["name"]
         scope_pid = int(pf["id"])
     else:
-        txs = service.portfolio_db.list_transactions(end_date=as_of_str)
+        txs = to_current_units(service.portfolio_db.list_transactions(end_date=as_of_str))
         scope_name = "Tüm Portföyler"
         scope_pid = 0
 
@@ -623,7 +626,7 @@ def compare_portfolio_benchmarks(
     fetch_live: bool = True,
     include_series: bool = False,
 ) -> dict[str, Any]:
-    txs = service.list_transactions(portfolio=portfolio)
+    txs = to_current_units(service.list_transactions(portfolio=portfolio))
     if not txs:
         return {"error": "Kıyaslama için portföyde en az 1 işlem bulunmalıdır."}
 

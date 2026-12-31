@@ -607,6 +607,7 @@ export interface FundsByExposureResponse {
 }
 
 export interface FundDetail {
+  unverified_price_breaks?: Array<{ date: string; price_factor: number }>;
   fund_code: string;
   title: string;
   fund_type: string;

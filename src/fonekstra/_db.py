@@ -1068,6 +1068,44 @@ class PortfolioDB:
         return current
 
     # ------------------------------------------------------------------
+    # Seen notifications
+    # ------------------------------------------------------------------
+
+    def get_seen_alerts(self) -> list[str]:
+        """Return ids of notifications the user has already seen (oldest first)."""
+        with self._lock:
+            if self._conn is None:
+                return []
+            row = self._conn.execute(
+                "SELECT value_json FROM app_settings WHERE key = 'seen_alerts'"
+            ).fetchone()
+        try:
+            stored = json.loads(str(row[0])) if row and row[0] else []
+        except ValueError:
+            return []
+        return [str(x) for x in stored] if isinstance(stored, list) else []
+
+    def add_seen_alerts(self, ids: list[str]) -> list[str]:
+        """Persist *ids* as seen and return the stored list (newest 1000 kept)."""
+        with self._lock:
+            con = self._require()
+            merged = dict.fromkeys(self.get_seen_alerts())
+            merged.update(dict.fromkeys(str(i)[:200] for i in ids if str(i).strip()))
+            kept = list(merged)[-1000:]
+            con.execute(
+                """
+                INSERT INTO app_settings (key, value_json, updated_at)
+                VALUES ('seen_alerts', ?, ?)
+                ON CONFLICT (key) DO UPDATE SET
+                    value_json = excluded.value_json,
+                    updated_at = excluded.updated_at
+                """,
+                [json.dumps(kept, ensure_ascii=False), _now_iso()],
+            )
+            con.commit()
+        return kept
+
+    # ------------------------------------------------------------------
     # Personal watchlist
     # ------------------------------------------------------------------
 

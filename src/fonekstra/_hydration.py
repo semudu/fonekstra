@@ -13,6 +13,7 @@ from fon_mcp import _db as market_db
 from fon_mcp._tefas_utils import fetch_with_fallback, to_business_day
 
 from fonekstra._benchmarks import sync_benchmarks
+from fonekstra._splits import to_current_units
 
 if TYPE_CHECKING:
     from fonekstra._service import FonekstraService
@@ -35,6 +36,11 @@ def compute_open_and_closed_funds(
     """Return ``(open_funds, closed_funds, earliest_tx_date)`` across transactions."""
     if not transactions:
         return [], [], None
+
+    try:
+        transactions = to_current_units(transactions)
+    except Exception as exc:  # piyasa veritabanı henüz açılmamış olabilir
+        logger.debug("Bölünme düzeltmesi atlandı: %s", exc)
 
     qty_by_pf_fund: dict[tuple[int, str], float] = {}
     all_codes: set[str] = set()

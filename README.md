@@ -134,7 +134,7 @@ En güncel kurulum paketlerini **[GitHub Releases](https://github.com/semudu/fon
 |---|---|---|
 | **Windows (64-bit)** | `Fonekstra-<sürüm>-Windows-Setup-x64.exe` | Çift tıkla → **İleri → Kur** (yönetici izni istemez; masaüstü kısayolu, açılışta arka plan ve otomatik MCP kaydı dahildir). |
 | **macOS (Apple Silicon)** | `Fonekstra-<sürüm>-macOS-arm64.dmg` | `.dmg` dosyasını aç → **Fonekstra.app**'i `Applications` klasörüne sürükle. |
-| **Linux (Ubuntu/Debian/Mint)** | `Fonekstra-<sürüm>-Linux-amd64.deb` | Çift tıkla (Yazılım Merkezi ile kur) ve uygulama menüsünden **Fonekstra**'yı aç. |
+| **Linux (Ubuntu/Debian/Mint)** | `Fonekstra-<sürüm>-Linux-amd64.deb` | Çift tıkla (Yazılım Merkezi ile kur) ve uygulama menüsünden **Fonekstra**'yı aç. Taranmış KAP duyurularını okuyabilmesi için `tesseract-ocr` ve `tesseract-ocr-tur` önerilen paket olarak gelir. |
 
 > [!NOTE]
 > Açık kaynak ve ücretsiz dağıtım nedeniyle ilk açılışta Windows SmartScreen veya macOS Gatekeeper uyarısı görülebilir. Tüm paketler açık kaynak kodundan doğrudan [GitHub Actions](.github/workflows/release.yml) üzerinde derlenir ve `SHA256SUMS.txt` ile doğrulanabilir.

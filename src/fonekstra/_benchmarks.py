@@ -254,7 +254,7 @@ def _compute_deposit_try_index(start_date: str, end_date: str) -> list[tuple[str
             rows = con.execute(
                 f"""
                 SELECT fund_code, CAST(date AS VARCHAR) AS d, price
-                FROM price_cache
+                FROM price_adj
                 WHERE fund_code IN ({ph})
                   AND date >= CAST(? AS DATE)
                   AND date <= CAST(? AS DATE)

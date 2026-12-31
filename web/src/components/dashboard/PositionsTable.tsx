@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowUpDown, Download, ExternalLink, SlidersHorizontal } from "lucide-react";
+import { ArrowUpDown, Download, ExternalLink } from "lucide-react";
 import type { Position } from "../../lib/api";
 import {
   cn,
@@ -16,6 +16,8 @@ import { FundAvatar } from "../ui/FundAvatar";
 import { Sparkline } from "../ui/Sparkline";
 
 type PnlWindow = "day" | "week" | "all";
+
+const VIEW_STORAGE_KEY = "fonekstra_positions_view";
 
 interface PositionsTableProps {
   positions: Position[];
@@ -49,6 +51,35 @@ function windowDelta(
   return { tl: pos.market_value_tl - prev, pct };
 }
 
+function DeltaValue({
+  delta,
+  privacyMode,
+}: {
+  delta: { tl: number; pct: number | null };
+  privacyMode: boolean;
+}) {
+  if (delta.pct == null) return <span className="text-xs text-[var(--fg-subtle)]">—</span>;
+  return (
+    <>
+      <div className={cn("font-semibold", pnlColorClass(delta.tl))}>
+        {delta.tl > 0 ? "+" : ""}
+        {formatTLCompact(delta.tl, privacyMode)}
+      </div>
+      <div
+        className={cn(
+          "text-[10.5px] font-medium inline-flex items-center gap-0.5",
+          pnlColorClass(delta.pct)
+        )}
+      >
+        {Math.abs(delta.pct) >= 0.005 && (
+          <span className="text-[9px]">{delta.pct > 0 ? "▲" : "▼"}</span>
+        )}
+        <span>{formatPct(delta.pct, false)}</span>
+      </div>
+    </>
+  );
+}
+
 function downloadPositionsCsv(
   rows: Position[],
   tab: "open" | "closed",
@@ -59,7 +90,7 @@ function downloadPositionsCsv(
   const lines: string[] = [];
   if (tab === "open") {
     lines.push(
-      ["Kod", "Unvan", "Kategori", "Pay", "Fiyat", "Ort. Maliyet", "Tahmini Stopaj TL", "Kazanç TL", "Kazanç %", "Değer TL", "Ağırlık %"]
+      ["Kod", "Unvan", "Kategori", "Pay", "Fiyat", "Ort. Maliyet", "Tahmini Stopaj TL", "Günlük %", "Kazanç TL", "Kazanç %", "Değer TL", "Ağırlık %"]
         .map(esc)
         .join(",")
     );
@@ -74,6 +105,7 @@ function downloadPositionsCsv(
           p.current_price != null ? p.current_price.toFixed(6) : "",
           p.avg_cost_price ? p.avg_cost_price.toFixed(6) : "",
           p.is_tax_exempt ? "Muaf" : p.estimated_tax_tl.toFixed(2),
+          p.daily_change_pct != null ? p.daily_change_pct.toFixed(2) : "",
           d.tl.toFixed(2),
           d.pct != null ? d.pct.toFixed(2) : "",
           p.market_value_tl.toFixed(2),
@@ -127,7 +159,7 @@ function downloadPositionsCsv(
   URL.revokeObjectURL(url);
 }
 
-/** Calm 5-column Positions table with progressive "Detaylı" toggle. */
+/** Positions table with progressive "Detaylı" toggle. */
 export function PositionsTable({
   positions,
   openCount,
@@ -138,9 +170,15 @@ export function PositionsTable({
   onOpenFundDetail,
 }: PositionsTableProps) {
   const [posTab, setPosTab] = useState<"open" | "closed">("open");
-  const [detailed, setDetailed] = useState(false);
+  const [detailed, setDetailed] = useState(
+    () => localStorage.getItem(VIEW_STORAGE_KEY) === "detailed"
+  );
+  const setView = (next: boolean) => {
+    localStorage.setItem(VIEW_STORAGE_KEY, next ? "detailed" : "simple");
+    setDetailed(next);
+  };
   const [pnlWin, setPnlWin] = useState<PnlWindow>("all");
-  const [sortBy, setSortBy] = useState<"value" | "pnl" | "weight">("value");
+  const [sortBy, setSortBy] = useState<"value" | "day" | "pnl" | "weight">("value");
   const [sortDesc, setSortDesc] = useState(true);
   const [closedSortBy, setClosedSortBy] = useState<"pnl" | "holding">("pnl");
   const [closedSortDesc, setClosedSortDesc] = useState(true);
@@ -161,13 +199,13 @@ export function PositionsTable({
           ? a.market_value_tl
           : sortBy === "weight"
             ? a.weight_pct
-            : windowDelta(a, effWin, mode).tl;
+            : windowDelta(a, sortBy === "day" ? "day" : effWin, mode).tl;
       const bv =
         sortBy === "value"
           ? b.market_value_tl
           : sortBy === "weight"
             ? b.weight_pct
-            : windowDelta(b, effWin, mode).tl;
+            : windowDelta(b, sortBy === "day" ? "day" : effWin, mode).tl;
       return sortDesc ? bv - av : av - bv;
     });
     return list;
@@ -193,7 +231,7 @@ export function PositionsTable({
     return list;
   }, [positions, search, mode, closedSortBy, closedSortDesc]);
 
-  const toggleSort = (col: "value" | "pnl" | "weight") => {
+  const toggleSort = (col: "value" | "day" | "pnl" | "weight") => {
     if (sortBy === col) setSortDesc((d) => !d);
     else {
       setSortBy(col);
@@ -210,7 +248,7 @@ export function PositionsTable({
   };
 
   return (
-    <div className="card overflow-hidden">
+    <div className="card overflow-hidden @container">
       <div className="px-5 pt-2 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-5">
           <button
@@ -236,7 +274,6 @@ export function PositionsTable({
             <div className="seg-group">
               {(
                 [
-                  ["day", "1G"],
                   ["week", "1H"],
                   ["all", "Tümü"],
                 ] as const
@@ -254,18 +291,23 @@ export function PositionsTable({
           )}
 
           {posTab === "open" && (
-            <button
-              type="button"
-              onClick={() => setDetailed((d) => !d)}
-              className={cn(
-                "btn-ghost py-1 px-2.5 text-[11.5px]",
-                detailed && "border-[var(--accent)] text-[var(--accent)] bg-[var(--accent-soft)]"
-              )}
-              title="Sparkline, pay adedi, stopaj ve dönem penceresini göster/gizle"
-            >
-              <SlidersHorizontal className="w-3 h-3" />
-              Detaylı
-            </button>
+            <div className="seg-group" title="Detaylı görünüm: 1Y trend, pay adedi, stopaj ve dönem seçimi">
+              {(
+                [
+                  [false, "Sade"],
+                  [true, "Detaylı"],
+                ] as const
+              ).map(([value, lbl]) => (
+                <button
+                  key={lbl}
+                  type="button"
+                  onClick={() => setView(value)}
+                  className={cn("seg-btn px-2 py-0.5 text-[11px]", detailed === value && "seg-btn-active")}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
           )}
 
           <input
@@ -299,8 +341,8 @@ export function PositionsTable({
           <table className="w-full text-[12.5px]">
             <thead className="text-[var(--fg-subtle)] text-[10.5px] uppercase tracking-wider border-b border-[var(--border)] bg-[var(--surface-subtle)]/35">
               <tr>
-                <th className="text-left px-5 py-2.5 font-medium">Fon</th>
-                <th className="text-right px-3 py-2.5 font-medium">
+                <th className="text-left pl-4 pr-2 py-2.5 font-medium @4xl:pl-5">Fon</th>
+                <th className="hidden @2xl:table-cell text-right px-2 py-2.5 font-medium">
                   <button
                     type="button"
                     onClick={() => toggleSort("weight")}
@@ -309,12 +351,12 @@ export function PositionsTable({
                     Ağırlık <ArrowUpDown className="w-2.5 h-2.5" />
                   </button>
                 </th>
-                {detailed && <th className="text-center px-2 py-2.5 font-medium">1Y Trend</th>}
-                <th className="text-right px-3 py-2.5 font-medium">
+                {detailed && <th className="hidden @5xl:table-cell text-center px-2 py-2.5 font-medium">1Y Trend</th>}
+                <th className="hidden @xl:table-cell text-right px-2 py-2.5 font-medium">
                   {detailed ? "Pay / Fiyat" : "Fiyat / Maliyet"}
                 </th>
-                {detailed && <th className="text-right px-3 py-2.5 font-medium">Stopaj*</th>}
-                <th className="text-right px-3 py-2.5 font-medium">
+                {detailed && <th className="hidden @3xl:table-cell text-right px-2 py-2.5 font-medium">Stopaj*</th>}
+                <th className="text-right px-2 py-2.5 font-medium">
                   <button
                     type="button"
                     onClick={() => toggleSort("value")}
@@ -326,7 +368,19 @@ export function PositionsTable({
                     Değer <ArrowUpDown className="w-2.5 h-2.5" />
                   </button>
                 </th>
-                <th className="text-right px-5 py-2.5 font-medium">
+                <th className="text-right px-2 py-2.5 font-medium">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("day")}
+                    className={cn(
+                      "inline-flex items-center gap-1 cursor-pointer hover:text-[var(--fg)]",
+                      sortBy === "day" && "text-[var(--fg)]"
+                    )}
+                  >
+                    Günlük <ArrowUpDown className="w-2.5 h-2.5" />
+                  </button>
+                </th>
+                <th className="text-right pl-2 pr-4 py-2.5 font-medium whitespace-nowrap @4xl:pr-5">
                   <button
                     type="button"
                     onClick={() => toggleSort("pnl")}
@@ -335,7 +389,7 @@ export function PositionsTable({
                       sortBy === "pnl" && "text-[var(--fg)]"
                     )}
                   >
-                    K/Z <ArrowUpDown className="w-2.5 h-2.5" />
+                    {effWin === "week" ? "Haftalık" : "Toplam K/Z"} <ArrowUpDown className="w-2.5 h-2.5" />
                   </button>
                 </th>
               </tr>
@@ -349,7 +403,7 @@ export function PositionsTable({
                     onClick={() => onSelectPosition(pos)}
                     className="group hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
                   >
-                    <td className="px-5 py-3.5 min-w-[200px]">
+                    <td className="pl-4 pr-2 py-3.5 @4xl:pl-5">
                       <div className="flex items-center gap-3">
                         <FundAvatar code={pos.fund_code} category={pos.category} />
                         <div className="min-w-0">
@@ -358,7 +412,7 @@ export function PositionsTable({
                               {pos.fund_code}
                             </span>
                             {pos.category_label && (
-                              <span className="text-[10.5px] px-1.5 py-0.2 rounded-md bg-[var(--surface-subtle)] text-[var(--fg-muted)]">
+                              <span className="hidden @md:inline whitespace-nowrap text-[10.5px] px-1.5 py-0.2 rounded-md bg-[var(--surface-subtle)] text-[var(--fg-muted)]">
                                 {pos.category_label}
                               </span>
                             )}
@@ -374,15 +428,15 @@ export function PositionsTable({
                               Detay <ExternalLink className="w-2.5 h-2.5" />
                             </button>
                           </div>
-                          <div className="text-[11px] text-[var(--fg-muted)] max-w-[245px] truncate mt-0.5">
+                          <div className="text-[11px] text-[var(--fg-muted)] max-w-[120px] @2xl:max-w-[180px] @5xl:max-w-[260px] truncate mt-0.5">
                             {pos.title ?? pos.fund_code}
                           </div>
                         </div>
                       </div>
                     </td>
-                    <td className="px-3 py-3.5 text-right whitespace-nowrap">
+                    <td className="hidden @2xl:table-cell px-2 py-3.5 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">
-                        <div className="hidden sm:block w-12 h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
+                        <div className="hidden @4xl:block w-10 h-1.5 rounded-full bg-[var(--surface-subtle)] overflow-hidden">
                           <div
                             className="h-full rounded-full"
                             style={{
@@ -397,13 +451,13 @@ export function PositionsTable({
                       </div>
                     </td>
                     {detailed && (
-                      <td className="px-2 py-2 text-center">
+                      <td className="hidden @5xl:table-cell px-2 py-2 text-center">
                         <div className="inline-flex">
                           <Sparkline values={pos.sparkline_1y} width={74} height={22} />
                         </div>
                       </td>
                     )}
-                    <td className="px-3 py-3 text-right whitespace-nowrap">
+                    <td className="hidden @xl:table-cell px-2 py-3 text-right whitespace-nowrap">
                       {detailed ? (
                         <>
                           <div className="text-xs font-medium">{formatUnits(pos.open_units)}</div>
@@ -427,7 +481,7 @@ export function PositionsTable({
                       )}
                     </td>
                     {detailed && (
-                      <td className="px-3 py-3 text-right whitespace-nowrap">
+                      <td className="hidden @3xl:table-cell px-2 py-3 text-right whitespace-nowrap">
                         {pos.is_tax_exempt ? (
                           <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--surface-subtle)] border border-[var(--border)] text-[var(--fg-muted)]">
                             Muaf
@@ -439,25 +493,17 @@ export function PositionsTable({
                         )}
                       </td>
                     )}
-                    <td className="px-3 py-3 text-right font-semibold whitespace-nowrap">
+                    <td className="px-2 py-3 text-right font-semibold whitespace-nowrap">
                       {formatTL(pos.market_value_tl, privacyMode)}
                     </td>
-                    <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                      <div className={cn("font-semibold", pnlColorClass(delta.tl))}>
-                        {delta.tl > 0 ? "+" : ""}
-                        {formatTLCompact(delta.tl, privacyMode)}
-                      </div>
-                      <div
-                        className={cn(
-                          "text-[10.5px] font-medium inline-flex items-center gap-0.5",
-                          pnlColorClass(delta.pct)
-                        )}
-                      >
-                        {delta.pct != null && Math.abs(delta.pct) >= 0.005 && (
-                          <span className="text-[9px]">{delta.pct > 0 ? "▲" : "▼"}</span>
-                        )}
-                        <span>{formatPct(delta.pct, false)}</span>
-                      </div>
+                    <td
+                      className="px-2 py-3.5 text-right whitespace-nowrap"
+                      title={pos.latest_date ? `${formatDate(pos.latest_date)} fiyatına göre` : undefined}
+                    >
+                      <DeltaValue delta={windowDelta(pos, "day", mode)} privacyMode={privacyMode} />
+                    </td>
+                    <td className="pl-2 pr-4 py-3.5 text-right whitespace-nowrap @4xl:pr-5">
+                      <DeltaValue delta={delta} privacyMode={privacyMode} />
                     </td>
                   </tr>
                 );
@@ -481,9 +527,9 @@ export function PositionsTable({
                     Tutma Süresi <ArrowUpDown className="w-2.5 h-2.5" />
                   </button>
                 </th>
-                <th className="text-right px-3 py-2.5 font-medium">Brüt K/Z</th>
-                <th className="text-right px-3 py-2.5 font-medium">Stopaj</th>
-                <th className="text-right px-3 py-2.5 font-medium">Komisyon</th>
+                <th className="hidden @xl:table-cell text-right px-3 py-2.5 font-medium">Brüt K/Z</th>
+                <th className="hidden @2xl:table-cell text-right px-3 py-2.5 font-medium">Stopaj</th>
+                <th className="hidden @3xl:table-cell text-right px-3 py-2.5 font-medium">Komisyon</th>
                 <th className="text-right px-5 py-2.5 font-medium whitespace-nowrap">
                   <button
                     type="button"
@@ -513,7 +559,7 @@ export function PositionsTable({
                         <FundAvatar code={pos.fund_code} category={pos.category} size="sm" />
                         <div className="min-w-0">
                           <div className="font-mono font-semibold text-xs">{pos.fund_code}</div>
-                          <div className="text-[10.5px] text-[var(--fg-muted)] max-w-[230px] truncate">
+                          <div className="text-[10.5px] text-[var(--fg-muted)] max-w-[120px] @3xl:max-w-[230px] truncate">
                             {pos.title ?? pos.tax_class ?? ""}
                           </div>
                         </div>
@@ -530,13 +576,13 @@ export function PositionsTable({
                         {tradeCount > 1 ? ` · ${tradeCount} lot` : ""}
                       </div>
                     </td>
-                    <td className={cn("px-3 py-3 text-right font-medium", pnlColorClass(pos.realized_gross_pnl_tl))}>
+                    <td className={cn("hidden @xl:table-cell px-3 py-3 text-right font-medium", pnlColorClass(pos.realized_gross_pnl_tl))}>
                       {formatTL(pos.realized_gross_pnl_tl, privacyMode)}
                     </td>
-                    <td className="px-3 py-3 text-right text-[var(--warn)] text-xs">
+                    <td className="hidden @2xl:table-cell px-3 py-3 text-right text-[var(--warn)] text-xs">
                       {formatTL(pos.realized_tax_tl, privacyMode)}
                     </td>
-                    <td className="px-3 py-3 text-right text-[var(--fg-muted)] text-xs">
+                    <td className="hidden @3xl:table-cell px-3 py-3 text-right text-[var(--fg-muted)] text-xs">
                       {formatTL(pos.total_fees_tl, privacyMode)}
                     </td>
                     <td className={cn("px-5 py-3 text-right font-semibold", pnlColorClass(pos.realized_net_pnl_tl))}>

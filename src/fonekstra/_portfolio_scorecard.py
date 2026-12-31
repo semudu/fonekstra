@@ -211,7 +211,7 @@ def _load_market_pulse_for_funds(
             rows = con.execute(
                 f"""
                 SELECT fund_code, CAST(date AS VARCHAR), price, portfolio_size, person_count
-                FROM price_cache
+                FROM price_adj
                 WHERE fund_code IN ({ph})
                   AND date >= CAST(? AS DATE)
                   AND price IS NOT NULL AND price > 0

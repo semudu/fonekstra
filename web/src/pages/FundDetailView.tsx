@@ -23,19 +23,23 @@ import { categoryBadgeClass } from "../components/NotificationsPopover";
 import { FundHoldingsSection } from "../components/funds/FundHoldingsSection";
 import { FundScorecardSection } from "../components/funds/FundScorecardSection";
 import { ManagerDrawer } from "../components/funds/ManagerDrawer";
+import {
+  buildFundPriceOption,
+  OverlayChips,
+  PriceBreakNotice,
+  useFundOverlays,
+} from "../components/funds/fundPriceChart";
 import { FreshnessBadge } from "../components/ui/FreshnessBadge";
 import { FundAvatar } from "../components/ui/FundAvatar";
 import { RiskBar } from "../components/ui/RiskBar";
 import { ScoreBadge } from "../components/ui/ScoreBadge";
 import {
   api,
-  type BenchmarkPoint,
   type FundDetail,
   type FundDisclosureItem,
   type FundHoldingsReport,
 } from "../lib/api";
 import {
-  BENCHMARK_META,
   cn,
   formatDate,
   formatPct,
@@ -58,21 +62,6 @@ const RANGES: Array<{ key: FundRange; label: string }> = [
   { key: "ALL", label: "Tümü" },
 ];
 
-const OVERLAY_KEYS = ["CPI_TR", "DEPOSIT_TRY", "USD_TRY", "GOLD_TRY", "BIST100"] as const;
-const FUND_OVERLAY_STORAGE_KEY = "fonekstra_fund_overlays";
-
-function loadSavedFundOverlays(): string[] {
-  try {
-    const raw = localStorage.getItem(FUND_OVERLAY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const valid = new Set<string>(OVERLAY_KEYS);
-    return parsed.filter((k): k is string => typeof k === "string" && valid.has(k));
-  } catch {
-    return [];
-  }
-}
 const STACK_COLORS = ["#38bdf8", "#2dd4bf", "#818cf8", "#fbbf24", "#fb7185", "#a78bfa", "#34d399"];
 const AUTO_RESOLVED_SESSION = new Set<string>();
 
@@ -125,8 +114,6 @@ export function FundDetailView({
   const [err, setErr] = useState<string | null>(null);
 
   const [range, setRange] = useState<FundRange>("1Y");
-  const [overlays, setOverlays] = useState<string[]>(loadSavedFundOverlays);
-  const [benchSeries, setBenchSeries] = useState<Record<string, BenchmarkPoint[]>>({});
   const [flowMode, setFlowMode] = useState<"monthly" | "aum">("monthly");
   const [allocMode, setAllocMode] = useState<"current" | "history">("current");
   const [strategyExpanded, setStrategyExpanded] = useState(false);
@@ -254,33 +241,7 @@ export function FundDetailView({
     return h.filter((pt) => pt.date >= cutStr);
   }, [detail, range]);
 
-  useEffect(() => {
-    if (!filteredHistory.length || overlays.length === 0) return;
-    const start = filteredHistory[0].date;
-    const end = filteredHistory[filteredHistory.length - 1].date;
-    let alive = true;
-    api
-      .getBenchmarkSeries(start, end)
-      .then((res) => {
-        if (alive) setBenchSeries(res);
-      })
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, [filteredHistory, overlays]);
-
-  const toggleOverlay = (k: string) => {
-    setOverlays((prev) => {
-      const next = prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k];
-      try {
-        localStorage.setItem(FUND_OVERLAY_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
-      return next;
-    });
-  };
+  const { overlays, toggleOverlay, benchSeries } = useFundOverlays(filteredHistory);
 
   const loadHoldingsLive = async () => {
     setLoadingHoldings(true);
@@ -329,234 +290,19 @@ export function FundDetailView({
     }
   };
 
-  const priceChartOption = useMemo<EChartsOption>(() => {
-    const dates = filteredHistory.map((p) => p.date);
-    if (!dates.length) return {};
-    const basePx = filteredHistory[0].price;
-    const fundPct = filteredHistory.map((p) => Number(((p.price / basePx - 1) * 100).toFixed(2)));
-    const axisColor = dark ? "#8b94a0" : "#64748b";
-
-    const dateSet = new Set(dates);
-    const dateMs = dates.map((d) => Date.parse(d));
-    const snapDate = (isoDate: string): string | null => {
-      if (dateSet.has(isoDate)) return isoDate;
-      const target = Date.parse(isoDate);
-      if (Number.isNaN(target)) return null;
-      const maxDiff = 4 * 86_400_000;
-      let bestIdx = -1;
-      let bestDiff = maxDiff + 1;
-      for (let i = 0; i < dateMs.length; i++) {
-        const diff = Math.abs(dateMs[i] - target);
-        if (diff < bestDiff) {
-          bestDiff = diff;
-          bestIdx = i;
-        }
-      }
-      return bestIdx >= 0 ? dates[bestIdx] : null;
-    };
-
-    type MarkerTx = {
-      tx_type: "BUY" | "SELL";
-      tx_date: string;
-      snapped_date: string;
-      unit_price: number;
-      units: number;
-      amount_tl: number;
-      notes?: string;
-    };
-
-    const tradesByDate = new Map<string, MarkerTx[]>();
-    const buyMarks: Array<{ value: [string, number] }> = [];
-    const sellMarks: Array<{ value: [string, number] }> = [];
-
-    for (const tx of detail?.user_transactions ?? []) {
-      const td = tx.tx_date.slice(0, 10);
-      const snapped = snapDate(td);
-      if (!snapped) continue;
-      const y = Number(((tx.unit_price / basePx - 1) * 100).toFixed(2));
-      const mTx: MarkerTx = {
-        tx_type: tx.tx_type,
-        tx_date: td,
-        snapped_date: snapped,
-        unit_price: tx.unit_price,
-        units: tx.units,
-        amount_tl: tx.amount_tl ?? tx.units * tx.unit_price,
-        notes: tx.notes,
-      };
-      const bucket = tradesByDate.get(snapped) ?? [];
-      bucket.push(mTx);
-      tradesByDate.set(snapped, bucket);
-      if (tx.tx_type === "BUY") buyMarks.push({ value: [snapped, y] });
-      else sellMarks.push({ value: [snapped, y] });
-    }
-
-    const lineColor = dark ? "#2dd4bf" : "#0d9488";
-    const series: EChartsOption["series"] = [
-      {
-        name: fundCode,
-        type: "line",
-        showSymbol: false,
-        symbol: "circle",
-        symbolSize: 6,
-        smooth: 0.25,
-        z: 2,
-        lineStyle: {
-          width: 2.5,
-          color: lineColor,
-          shadowBlur: 10,
-          shadowColor: dark ? "rgba(45, 212, 191, 0.28)" : "rgba(13, 148, 136, 0.18)",
-          shadowOffsetY: 4,
-        },
-        itemStyle: { color: lineColor },
-        areaStyle: {
-          color: {
-            type: "linear",
-            x: 0,
-            y: 0,
-            x2: 0,
-            y2: 1,
-            colorStops: [
-              { offset: 0, color: dark ? "rgba(45,212,191,0.22)" : "rgba(13,148,136,0.14)" },
-              { offset: 1, color: "rgba(13,148,136,0)" },
-            ],
-          },
-        },
-        data: fundPct,
-      },
-    ];
-
-    for (const k of overlays) {
-      const arr = benchSeries[k] ?? [];
-      if (!arr.length) continue;
-      const m = new Map(arr.map((p) => [p.date, p.index]));
-      let lastIdx: number | null = null;
-      const aligned = dates.map((d) => {
-        if (m.has(d)) lastIdx = m.get(d)!;
-        return lastIdx !== null ? Number((lastIdx - 100).toFixed(2)) : null;
-      });
-      series.push({
-        name: BENCHMARK_META[k].label,
-        type: "line",
-        showSymbol: false,
-        smooth: 0.1,
-        z: 1,
-        lineStyle: {
-          width: 1.5,
-          type: k === "CPI_TR" ? "dashed" : "solid",
-          color: BENCHMARK_META[k].color,
-        },
-        itemStyle: { color: BENCHMARK_META[k].color },
-        data: aligned,
-      });
-    }
-
-    if (buyMarks.length) {
-      series.push({
-        name: "Alışların",
-        type: "scatter",
-        symbol: "triangle",
-        symbolSize: 13,
-        symbolOffset: [0, 8],
-        z: 10,
-        itemStyle: {
-          color: "#16a34a",
-          borderColor: dark ? "#181e2d" : "#ffffff",
-          borderWidth: 2,
-        },
-        data: buyMarks,
-      });
-    }
-    if (sellMarks.length) {
-      series.push({
-        name: "Satışların",
-        type: "scatter",
-        symbol: "triangle",
-        symbolRotate: 180,
-        symbolSize: 13,
-        symbolOffset: [0, -8],
-        z: 10,
-        itemStyle: {
-          color: "#e11d48",
-          borderColor: dark ? "#181e2d" : "#ffffff",
-          borderWidth: 2,
-        },
-        data: sellMarks,
-      });
-    }
-
-    const esc = (s: string) =>
-      s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-    return {
-      tooltip: {
-        trigger: "axis",
-        backgroundColor: dark ? "#0f1523" : "#ffffff",
-        borderColor: dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.1)",
-        textStyle: { color: dark ? "#f1f5f9" : "#0f172a", fontSize: 12 },
-        formatter: (params: unknown) => {
-          const items = (Array.isArray(params) ? params : [params]) as Array<{
-            axisValue?: string;
-            seriesName?: string;
-            color?: string;
-            value?: number | [string, number] | null;
-          }>;
-          const dateLabel = String(items[0]?.axisValue ?? "");
-          const lines: string[] = [
-            `<div style="font-weight:600;margin-bottom:4px;font-size:11.5px">${esc(formatDate(dateLabel))}</div>`,
-          ];
-          const seen = new Set<string>();
-          for (const it of items) {
-            const name = String(it.seriesName ?? "");
-            if (name === "Alışların" || name === "Satışların" || seen.has(name)) continue;
-            seen.add(name);
-            const rawV = Array.isArray(it.value) ? it.value[1] : it.value;
-            if (typeof rawV !== "number") continue;
-            const dot = `<span style="display:inline-block;width:8px;height:8px;border-radius:99px;background:${esc(String(it.color ?? lineColor))};margin-right:6px"></span>`;
-            lines.push(
-              `<div style="display:flex;justify-content:space-between;gap:16px;font-size:11.5px"><span>${dot}${esc(name)}</span><b>${rawV >= 0 ? "+" : ""}%${rawV.toFixed(2)}</b></div>`
-            );
-          }
-          const txs = tradesByDate.get(dateLabel) ?? [];
-          if (txs.length) {
-            lines.push(
-              `<div style="margin-top:6px;padding-top:5px;border-top:1px solid rgba(128,128,128,0.22);font-size:11px;display:flex;flex-direction:column;gap:4px">`
-            );
-            for (const t of txs) {
-              const isBuy = t.tx_type === "BUY";
-              const badgeColor = isBuy ? "#16a34a" : "#e11d48";
-              const arrow = isBuy ? "▲ Alış" : "▼ Satış";
-              const snappedNote = t.tx_date !== t.snapped_date ? ` (${esc(formatDate(t.tx_date))})` : "";
-              lines.push(
-                `<div><span style="color:${badgeColor};font-weight:600">${arrow}</span>${snappedNote}: ${esc(formatUnits(t.units))} pay @ ${t.unit_price.toFixed(4)} ₺ · <b>${esc(formatTL(t.amount_tl, privacyMode))}</b>${
-                  t.notes ? `<div style="opacity:.7;font-size:10.5px">${esc(t.notes)}</div>` : ""
-                }</div>`
-              );
-            }
-            lines.push(`</div>`);
-          }
-          return lines.join("");
-        },
-      },
-      legend: { bottom: 0, type: "scroll", textStyle: { fontSize: 11, color: axisColor } },
-      grid: { left: 48, right: 18, top: 18, bottom: 38 },
-      xAxis: {
-        type: "category",
-        data: dates,
-        boundaryGap: false,
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { fontSize: 10.5, color: axisColor, margin: 10 },
-      },
-      yAxis: {
-        type: "value",
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { fontSize: 10.5, color: axisColor, formatter: (v: number) => `%${v}` },
-        splitLine: { lineStyle: { color: dark ? "rgba(148,163,184,0.08)" : "rgba(15,23,42,0.06)", type: "dashed" } },
-      },
-      series,
-    };
-  }, [filteredHistory, overlays, benchSeries, detail, fundCode, dark, privacyMode]);
+  const priceChartOption = useMemo<EChartsOption>(
+    () =>
+      buildFundPriceOption({
+        history: filteredHistory,
+        transactions: detail?.user_transactions ?? [],
+        overlays,
+        benchSeries,
+        fundCode,
+        dark,
+        privacyMode,
+      }),
+    [filteredHistory, overlays, benchSeries, detail, fundCode, dark, privacyMode]
+  );
 
   const flowChartOption = useMemo<EChartsOption>(() => {
     const axisColor = dark ? "#8b94a0" : "#64748b";
@@ -1004,38 +750,11 @@ export function FundDetailView({
           <div>
             <h2 className="text-sm font-semibold tracking-tight">Getiri & Kıyas Grafiği</h2>
             <p className="text-[11px] text-[var(--fg-muted)]">
-              Varsa senin alış (▲) ve satış (▼) noktaların doğrudan eğride gösterilir
+              Varsa senin alış (yeşil) ve satış (kırmızı) noktaların eğride gösterilir; yakın işlemler tek noktada toplanır
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap gap-1.5">
-              {OVERLAY_KEYS.map((k) => {
-                const active = overlays.includes(k);
-                const meta = BENCHMARK_META[k];
-                return (
-                  <button
-                    key={k}
-                    type="button"
-                    onClick={() => toggleOverlay(k)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] cursor-pointer transition-all",
-                      active
-                        ? "border-[var(--border-strong)] bg-[var(--surface-elevated)] text-[var(--fg)] font-medium shadow-xs"
-                        : "border-transparent bg-[var(--surface-subtle)]/60 opacity-65 hover:opacity-100 text-[var(--fg-muted)]"
-                    )}
-                  >
-                    <span
-                      className="w-2 h-2 rounded-full"
-                      style={{
-                        backgroundColor: meta.color,
-                        boxShadow: active ? `0 0 8px ${meta.color}88` : undefined,
-                      }}
-                    />
-                    <span>{meta.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <OverlayChips overlays={overlays} onToggle={toggleOverlay} />
             <div className="seg-group">
               {RANGES.map((r) => (
                 <button
@@ -1050,6 +769,7 @@ export function FundDetailView({
             </div>
           </div>
         </div>
+        <PriceBreakNotice breaks={detail.unverified_price_breaks} />
         <EChart option={priceChartOption} height={330} dark={dark} />
       </div>
 

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   ArrowLeftRight,
@@ -9,6 +9,8 @@ import {
   LayoutDashboard,
   Lock,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   Settings,
   Star,
@@ -39,6 +41,38 @@ const GLOBAL_NAV: Array<{ key: NavKey; label: string; icon: typeof LayoutDashboa
 ];
 
 const ALL_NAV = [...PORTFOLIO_NAV, ...GLOBAL_NAV];
+
+const SIDEBAR_STORAGE_KEY = "fonekstra_sidebar_collapsed";
+
+const NARROW_QUERY = "(max-width: 1279px)";
+
+/** Dar pencerede panel kendiliğinden kapanır; geniş pencerede kayıtlı tercih geçerlidir. */
+function useSidebar() {
+  const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW_QUERY).matches);
+  const [saved, setSaved] = useState(() => localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1");
+  // Dar pencerede elle açma geçicidir, kayıtlı tercihi değiştirmez.
+  const [openWhileNarrow, setOpenWhileNarrow] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia(NARROW_QUERY);
+    const onChange = () => {
+      setNarrow(mq.matches);
+      setOpenWhileNarrow(false);
+    };
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const collapsed = narrow ? !openWhileNarrow : saved;
+  const toggle = () => {
+    if (narrow) setOpenWhileNarrow((v) => !v);
+    else {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, saved ? "0" : "1");
+      setSaved(!saved);
+    }
+  };
+  return [collapsed, toggle] as const;
+}
 
 interface LayoutProps {
   activeNav: NavKey;
@@ -75,6 +109,7 @@ export function Layout({
   onOpenFundDetail,
   children,
 }: LayoutProps) {
+  const [collapsed, toggleSidebar] = useSidebar();
   const r = hydration?.readiness;
   const isBusy = Boolean(hydration?.running || (r?.sync_running && !r?.is_history_complete));
   const needsAttention = Boolean(r?.has_transactions && !r?.is_valuation_ready && !isBusy);
@@ -101,8 +136,11 @@ export function Layout({
         key={key}
         type="button"
         onClick={() => onNav(key)}
+        title={collapsed ? label : undefined}
+        aria-label={label}
         className={cn(
-          "group relative w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13.5px] font-medium transition-all cursor-pointer",
+          "group relative w-full flex items-center gap-2.5 py-2.5 rounded-xl text-[13.5px] font-medium transition-all cursor-pointer",
+          collapsed ? "justify-center px-0" : "px-3",
           active
             ? "bg-[var(--accent-soft)] text-[var(--accent)] font-semibold shadow-xs"
             : "text-[var(--fg-muted)] hover:bg-[var(--surface-subtle)]/80 hover:text-[var(--fg)]"
@@ -120,8 +158,8 @@ export function Layout({
             active ? "text-[var(--accent)]" : "text-[var(--fg-subtle)] group-hover:text-[var(--fg)]"
           )}
         />
-        <span className="flex-1 text-left">{label}</span>
-        {key === "watchlist" && watchlistCount > 0 && (
+        {!collapsed && <span className="flex-1 text-left">{label}</span>}
+        {!collapsed && key === "watchlist" && watchlistCount > 0 && (
           <span
             className={cn(
               "text-[10.5px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full",
@@ -140,35 +178,66 @@ export function Layout({
   return (
     <div className="min-h-screen flex bg-transparent text-[var(--fg)]">
       {/* Sidebar */}
-      <aside className="hidden md:flex sticky top-0 h-screen overflow-y-auto w-58 shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] px-3.5 py-5">
-        <div className="flex items-center gap-3 px-2 mb-7">
+      <aside
+        className={cn(
+          "hidden md:flex sticky top-0 h-screen overflow-y-auto overflow-x-hidden shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] py-5 transition-[width] duration-200",
+          collapsed ? "w-16 px-2" : "w-58 px-3.5"
+        )}
+      >
+        <div className={cn("flex items-center gap-3 mb-7", collapsed ? "justify-center" : "px-2")}>
           <FonekstraLogo size={36} className="shrink-0 drop-shadow-sm" />
-          <div>
-            <div className="font-display font-bold text-[15.5px] leading-tight tracking-tight">
-              fonekstra
+          {!collapsed && (
+            <div>
+              <div className="font-display font-bold text-[15.5px] leading-tight tracking-tight">
+                fonekstra
+              </div>
+              <div className="text-[10.5px] text-[var(--fg-subtle)]">Yerel Portföy & Fon</div>
             </div>
-            <div className="text-[10.5px] text-[var(--fg-subtle)]">Yerel Portföy & Fon</div>
-          </div>
+          )}
         </div>
 
         <nav className="flex-1 space-y-6">
           <div className="space-y-1">
-            <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--fg-subtle)]">
-              Portföy
-            </div>
+            {!collapsed && (
+              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--fg-subtle)]">
+                Portföy
+              </div>
+            )}
             {PORTFOLIO_NAV.map(renderNavBtn)}
           </div>
 
           <div className="space-y-1">
-            <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--fg-subtle)]">
-              Piyasa
-            </div>
+            {!collapsed && (
+              <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--fg-subtle)]">
+                Piyasa
+              </div>
+            )}
             {GLOBAL_NAV.map(renderNavBtn)}
           </div>
         </nav>
 
         {/* Bottom-left symbolic Settings + local status */}
-        <div className="mt-6 pt-3.5 border-t border-[var(--border)] flex items-center justify-between gap-2 px-1">
+        <button
+          type="button"
+          onClick={toggleSidebar}
+          title={collapsed ? "Paneli genişlet" : "Paneli daralt"}
+          aria-label={collapsed ? "Paneli genişlet" : "Paneli daralt"}
+          aria-expanded={!collapsed}
+          className={cn(
+            "mt-6 flex items-center gap-2.5 py-2 rounded-xl text-xs text-[var(--fg-muted)] hover:bg-[var(--surface-subtle)] hover:text-[var(--fg)] cursor-pointer",
+            collapsed ? "justify-center" : "px-3"
+          )}
+        >
+          {collapsed ? <PanelLeftOpen className="w-4 h-4" /> : <PanelLeftClose className="w-4 h-4" />}
+          {!collapsed && <span>Daralt</span>}
+        </button>
+
+        <div
+          className={cn(
+            "mt-2 pt-3.5 border-t border-[var(--border)] flex items-center gap-2",
+            collapsed ? "flex-col" : "justify-between px-1"
+          )}
+        >
           <button
             type="button"
             onClick={() => onNav("settings")}
@@ -186,6 +255,7 @@ export function Layout({
 
           <div className="flex items-center gap-1.5">
             <span
+              hidden={collapsed}
               className="font-mono text-[10px] px-2 py-0.5 rounded-md bg-[var(--surface-subtle)] text-[var(--fg-subtle)]"
               title="Yerel MCP Sunucu: /mcp · SQLite & DuckDB"
             >

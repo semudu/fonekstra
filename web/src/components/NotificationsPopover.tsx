@@ -71,6 +71,12 @@ export function NotificationsPopover({
       try {
         const res = await api.getAlerts(selectedPortfolio, 45, live);
         setData(res);
+        // Sunucudaki okundu kayıtlarını al; yalnızca bu tarayıcıda kalanları sunucuya taşı.
+        const stored = new Set(res.seen_ids ?? []);
+        const local = loadSeenIds();
+        const unsynced = [...local].filter((id) => !stored.has(id));
+        if (unsynced.length > 0) void api.markAlertsSeen(unsynced).catch(() => {});
+        setSeenIds((prev) => new Set([...prev, ...stored]));
       } catch {
         // silent fail for background poll
       } finally {
@@ -120,24 +126,33 @@ export function NotificationsPopover({
     return items.filter((it) => it.scope === scopeFilter);
   }, [items, scopeFilter]);
 
-  const markRead = (id: string) => {
+  const markSeen = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
     setSeenIds((prev) => {
-      if (prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.add(id);
+      if (ids.every((id) => prev.has(id))) return prev;
+      const next = new Set([...prev, ...ids]);
       saveSeenIds(next);
       return next;
     });
-  };
+    void api.markAlertsSeen(ids).catch(() => {});
+  }, []);
 
-  const markAllRead = () => {
-    setSeenIds((prev) => {
-      const next = new Set(prev);
-      for (const it of items) next.add(it.id);
-      saveSeenIds(next);
-      return next;
-    });
-  };
+  const markRead = (id: string) => markSeen([id]);
+  const markAllRead = () => markSeen(items.map((it) => it.id));
+
+  // Pencere kapandığında, listede gösterilen bildirimler okunmuş sayılır.
+  const shownRef = useRef<string[]>([]);
+  useEffect(() => {
+    if (open) {
+      if (tab === "important") {
+        shownRef.current = [...new Set([...shownRef.current, ...filteredItems.map((it) => it.id)])];
+      }
+      return;
+    }
+    const shown = shownRef.current;
+    shownRef.current = [];
+    markSeen(shown.filter((id) => !seenIds.has(id)));
+  }, [open, tab, filteredItems, markSeen, seenIds]);
 
   const handleOpenItem = (it: NotificationAlertItem) => {
     markRead(it.id);

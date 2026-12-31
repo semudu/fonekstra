@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from fon_mcp import _db as market_db
 
+from fonekstra import _splits
 from fonekstra._fund_classifier import (
     CATEGORY_DEFINITIONS,
     classify_category,
@@ -122,7 +123,7 @@ def fetch_sparklines_1y(fund_codes: list[str], ref_str: str, *, max_points: int 
             rows = con.execute(
                 f"""
                 SELECT fund_code, price
-                FROM price_cache
+                FROM price_adj
                 WHERE fund_code IN ({ph})
                   AND date >= CAST(? AS DATE)
                   AND price IS NOT NULL AND price > 0
@@ -176,7 +177,7 @@ def load_universe(*, force_refresh: bool = False) -> dict[str, Any]:
     try:
         with market_db.cursor() as con:
             meta_row = con.execute(
-                "SELECT CAST(MAX(date) AS VARCHAR) FROM price_cache"
+                "SELECT CAST(MAX(date) AS VARCHAR) FROM price_adj"
             ).fetchone()
             ref_str = str(meta_row[0])[:10] if meta_row and meta_row[0] else date.today().isoformat()
             cache_key = db_sig
@@ -214,7 +215,7 @@ def load_universe(*, force_refresh: bool = False) -> dict[str, Any]:
                         ARG_MAX(price, date) FILTER (WHERE date <= CAST(? AS DATE)) AS p_1y,
                         ARG_MAX(price, date) FILTER (WHERE date <= CAST(? AS DATE)) AS p_3y,
                         ARG_MAX(price, date) FILTER (WHERE date <= CAST(? AS DATE)) AS p_5y
-                    FROM price_cache
+                    FROM price_adj
                     WHERE price IS NOT NULL AND price > 0
                     GROUP BY fund_code
                 ),
@@ -224,7 +225,7 @@ def load_universe(*, force_refresh: bool = False) -> dict[str, Any]:
                             fund_code,
                             price,
                             ROW_NUMBER() OVER (PARTITION BY fund_code ORDER BY date DESC) AS rn
-                        FROM price_cache
+                        FROM price_adj
                         WHERE price IS NOT NULL AND price > 0 AND date >= CAST(? AS DATE)
                     )
                     WHERE rn = 2
@@ -239,7 +240,7 @@ def load_universe(*, force_refresh: bool = False) -> dict[str, Any]:
                             PARTITION BY fund_code ORDER BY date
                             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
                         ) AS running_peak
-                    FROM price_cache
+                    FROM price_adj
                     WHERE price IS NOT NULL AND price > 0 AND date >= CAST(? AS DATE)
                 ),
                 risk_1y AS (
@@ -1163,6 +1164,16 @@ def load_holdings_history(fund_code: str, *, limit: int = 12) -> list[dict[str, 
     return reports
 
 
+def _unverified_breaks(code: str, history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not history:
+        return []
+    try:
+        return _splits.events(code, history[0]["date"], verified=False)
+    except Exception as exc:
+        logger.debug("Price break lookup failed for %s: %s", code, exc)
+        return []
+
+
 def get_fund_detail(
     service: FonekstraService,
     fund_code: str,
@@ -1212,7 +1223,7 @@ def get_fund_detail(
             h_rows = con.execute(
                 """
                 SELECT CAST(date AS VARCHAR), price, portfolio_size, person_count
-                FROM price_cache
+                FROM price_adj
                 WHERE fund_code = ? AND price IS NOT NULL AND price > 0
                 ORDER BY date ASC
                 """,
@@ -1250,7 +1261,8 @@ def get_fund_detail(
     holdings_report = (
         holdings_history[0] if holdings_history else market_db.holdings_report_latest(code)
     )
-    user_txs = service.portfolio_db.list_transactions(fund_code=code)
+    # Fiyat eğrisiyle aynı pay biriminde (bölünme öncesi işlemler çevrilir).
+    user_txs = _splits.to_current_units(service.portfolio_db.list_transactions(fund_code=code))
     metrics = _compute_metrics_from_history(history)
     if not metrics and catalog_row:
         metrics = {
@@ -1418,4 +1430,5 @@ def get_fund_detail(
         "exposure_breakdown": exposure_breakdown,
         "recent_disclosures": recent_disclosures,
         "user_transactions": user_txs,
+        "unverified_price_breaks": _unverified_breaks(code, history),
     }

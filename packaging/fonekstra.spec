@@ -32,6 +32,8 @@ hiddenimports += collect_submodules("fon_mcp")
 hiddenimports += collect_submodules("kap_client")
 hiddenimports += collect_submodules("tefas_client")
 hiddenimports += collect_submodules("mcp")
+if sys.platform == "darwin":
+    hiddenimports += ["objc", "Foundation", "Vision"]  # OCR (fonekstra/_ocr.py)
 
 icon_file = None
 if sys.platform == "win32" and (ICONS_DIR / "fonekstra.ico").is_file():

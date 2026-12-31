@@ -9,7 +9,7 @@ host = "127.0.0.1"
 port = 8780
 
 # İlk kurulumda geriye dönük fiyat backfill süresi (gün)
-sync_backfill_days = 365
+sync_backfill_days = 1825
 
 # Opsiyonel TCMB EVDS API anahtarı (boş bırakılırsa anahtarsız resmi TCMB TÜFE tablosu + CSV güncelleme kullanılır)
 evds_api_key = ""

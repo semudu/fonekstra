@@ -452,6 +452,18 @@ def register(mcp_server: Any, service: FonekstraService) -> None:
         except Exception as exc:
             return error_response(exc)
 
+    @mcp_server.custom_route("/api/v1/alerts/seen", methods=["POST"])
+    async def api_alerts_seen(request: Request) -> JSONResponse:
+        try:
+            body = await read_json(request)
+            ids = body.get("ids")
+            if not isinstance(ids, list):
+                raise ValueError("ids bir liste olmalıdır")
+            kept = await anyio.to_thread.run_sync(lambda: service.mark_alerts_seen(ids))
+            return JSONResponse({"seen_ids": kept})
+        except Exception as exc:
+            return error_response(exc)
+
     @mcp_server.custom_route("/api/v1/alerts", methods=["GET"])
     async def api_alerts(request: Request) -> JSONResponse:
         try:

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from fon_mcp import create_mcp_server
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
+from fonekstra._local_market import data_status, queue_fund, register_local_market_tools
+from fonekstra._offline import install, local_only
 from fonekstra._service import FonekstraService
 
 _READ_ONLY = ToolAnnotations(readOnlyHint=True, idempotentHint=True, openWorldHint=False)
@@ -652,6 +655,102 @@ def register_cio_prompts(mcp: FastMCP) -> None:
         )
 
 
+def _fund_codes(args: dict[str, Any]) -> list[str]:
+    if args.get("fund_code"):
+        return [args["fund_code"]]
+    return list(args.get("fund_codes") or args.get("holdings") or [])
+
+
+def _call_local(
+    service: FonekstraService, name: str, fn: Any, params: Any, kwargs: dict[str, Any]
+) -> Any:
+    """Run one tool against local data only and flag anything that was not available."""
+    for flag in ("fetch_live", "refresh"):
+        if flag in params:
+            kwargs[flag] = False
+
+    with local_only() as missed:
+        try:
+            result = fn(**kwargs)
+        except Exception:
+            if not missed:
+                raise
+            result = {
+                "error": "no_local_data",
+                "message": (
+                    "Bu bilgi henüz yerel veritabanında yok. MCP istekleri canlı "
+                    "TEFAS/KAP çağrısı yapmaz."
+                ),
+            }
+
+    if not isinstance(result, dict):
+        return result
+    codes = _fund_codes(kwargs)
+    if missed:
+        for code in codes:
+            queue_fund(service, code)
+        result = {
+            **result,
+            "local_data_warning": (
+                f"Yerelde olmayan {'/'.join(sorted(set(missed)))} verisi canlı çekilmedi; "
+                "sonuç eksik olabilir."
+            ),
+        }
+    if name != "get_fund_price_history" and codes and kwargs.get("start_date"):
+        try:
+            start = date.fromisoformat(kwargs["start_date"][:10])
+            end = date.fromisoformat((kwargs.get("end_date") or date.today().isoformat())[:10])
+        except ValueError:
+            return result
+        incomplete = {
+            code.upper(): status
+            for code in codes
+            if not (status := data_status(service, code, start, end))["complete"]
+        }
+        if incomplete:
+            result = {**result, "data_status": incomplete}
+    return result
+
+
+def _run_sync_tools_in_threads(mcp: FastMCP, service: FonekstraService | None = None) -> int:
+    """Run every plain ``def`` MCP tool in a worker thread; with *service*, local data only.
+
+    FastMCP calls synchronous tool functions *inline on the asyncio loop*, which froze the whole
+    HTTP server while a tool was busy. ``anyio`` copies the context into the worker thread.
+    """
+    import functools
+    import inspect
+
+    import anyio
+
+    if service is not None:
+        install(service.market_engine)
+    wrapped = 0
+    for tool in mcp._tool_manager.list_tools():
+        if tool.is_async:
+            continue
+        sync_fn = tool.fn
+        params = inspect.signature(sync_fn).parameters
+
+        @functools.wraps(sync_fn)
+        async def _runner(
+            __fn: Any = sync_fn,
+            __name: str = tool.name,
+            __params: Any = params,
+            **kwargs: Any,
+        ) -> Any:
+            if service is None:
+                return await anyio.to_thread.run_sync(functools.partial(__fn, **kwargs))
+            return await anyio.to_thread.run_sync(
+                functools.partial(_call_local, service, __name, __fn, __params, kwargs)
+            )
+
+        tool.fn = _runner
+        tool.is_async = True
+        wrapped += 1
+    return wrapped
+
+
 def create_fonekstra_mcp(
     service: FonekstraService,
     *,
@@ -665,5 +764,7 @@ def create_fonekstra_mcp(
         port=port or service.cfg.port,
     )
     register_portfolio_tools(mcp, service)
+    register_local_market_tools(mcp, service)
     register_cio_prompts(mcp)
+    _run_sync_tools_in_threads(mcp, service)
     return mcp

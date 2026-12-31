@@ -36,7 +36,7 @@ def _load_price_series(fund_code: str, start_date: str, end_date: str) -> list[t
         rows = con.execute(
             """
             SELECT CAST(date AS VARCHAR), price
-            FROM price_cache
+            FROM price_adj
             WHERE fund_code = ?
               AND date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE)
               AND price IS NOT NULL AND price > 0
@@ -625,7 +625,7 @@ def find_similar_funds(
                         fund_code,
                         date,
                         (price / NULLIF(LAG(price) OVER (PARTITION BY fund_code ORDER BY date), 0)) - 1.0 AS ret
-                    FROM price_cache
+                    FROM price_adj
                     WHERE date >= CAST(? AS DATE) AND price IS NOT NULL AND price > 0
                 ),
                 target AS (

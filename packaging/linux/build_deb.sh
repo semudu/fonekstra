@@ -44,6 +44,7 @@ Version: ${VERSION}
 Section: utils
 Priority: optional
 Architecture: ${ARCH}
+Recommends: tesseract-ocr, tesseract-ocr-tur
 Maintainer: Serhat Mutlu Durmaz <serhat.md@gmail.com>
 Homepage: https://github.com/semudu/fonekstra
 Description: Yerel Türk yatırım fonu portföy takipçisi ve MCP sunucusu

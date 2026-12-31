@@ -285,6 +285,9 @@ def main(argv: list[str] | None = None) -> None:
             return
         with FonekstraService(cfg) as service:
             mcp_server = create_fonekstra_mcp(service)
+            # MCP araçları canlı çağrı yapmaz; veriyi arka plan senkronu getirir.
+            if cfg.sync_enabled:
+                service.market_engine.start_sync()
             mcp_server.run(transport="stdio")
         return
 

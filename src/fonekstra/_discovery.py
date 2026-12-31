@@ -78,7 +78,7 @@ def get_new_funds(
                 rows = con.execute(
                     f"""
                     SELECT fund_code, ARG_MIN(price, date)
-                    FROM price_cache
+                    FROM price_adj
                     WHERE fund_code IN ({ph}) AND price IS NOT NULL AND price > 0
                     GROUP BY fund_code
                     """,
@@ -161,7 +161,7 @@ def get_fund_flows(
                     ARG_MAX(price, date) FILTER (WHERE date <= CAST(? AS DATE)) AS price_start,
                     ARG_MAX(portfolio_size, date) FILTER (WHERE date <= CAST(? AS DATE)) AS aum_start,
                     ARG_MAX(person_count, date) FILTER (WHERE date <= CAST(? AS DATE)) AS inv_start
-                FROM price_cache
+                FROM price_adj
                 WHERE price IS NOT NULL AND price > 0 AND portfolio_size IS NOT NULL
                 GROUP BY fund_code
                 """,
@@ -313,7 +313,7 @@ def compare_funds_local(fund_codes: list[str], *, days: int = 365) -> dict[str, 
             rows = con.execute(
                 f"""
                 SELECT fund_code, CAST(date AS VARCHAR), price
-                FROM price_cache
+                FROM price_adj
                 WHERE fund_code IN ({ph})
                   AND date >= CAST(? AS DATE)
                   AND price IS NOT NULL AND price > 0

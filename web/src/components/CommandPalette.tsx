@@ -96,6 +96,7 @@ export function CommandPalette({
   const [recent, setRecent] = useState<RecentFund[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [holdersLoading, setHoldersLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -129,12 +130,25 @@ export function CommandPalette({
       setInstResults([]);
       setHolderResults([]);
       setLoading(false);
+      setHoldersLoading(false);
       return;
     }
     let alive = true;
     setLoading(true);
+    setHoldersLoading(q.length >= 2);
+    setHolderResults([]);
     const t = window.setTimeout(() => {
-      const shouldQueryHolders = q.length >= 2;
+      // Fon içeriği araması uzun sürebilir; fon ve enstrüman sonuçlarını bekletmez.
+      if (q.length >= 2) {
+        api
+          .findFundsByExposure({ instrument: q, min_weight_pct: 0.1, limit: 6 })
+          .catch(() => ({ items: [] as FundByExposureItem[], total: 0, parsed_funds_count: 0 }))
+          .then((hRes) => {
+            if (!alive) return;
+            setHolderResults(hRes.items);
+            setHoldersLoading(false);
+          });
+      }
       Promise.all([
         api.searchFunds(q, 8).catch(() => ({ funds: [] as CatalogFund[], count: 0 })),
         onSelectInstrument
@@ -142,17 +156,11 @@ export function CommandPalette({
               .searchInstruments({ q, limit: 6 })
               .catch(() => ({ items: [] as InstrumentSearchItem[], count: 0 }))
           : Promise.resolve({ items: [] as InstrumentSearchItem[], count: 0 }),
-        shouldQueryHolders
-          ? api
-              .findFundsByExposure({ instrument: q, min_weight_pct: 0.1, limit: 6 })
-              .catch(() => ({ items: [] as FundByExposureItem[], total: 0, parsed_funds_count: 0 }))
-          : Promise.resolve({ items: [] as FundByExposureItem[], total: 0, parsed_funds_count: 0 }),
       ])
-        .then(([fRes, iRes, hRes]) => {
+        .then(([fRes, iRes]) => {
           if (!alive) return;
           setFundResults(fRes.funds);
           setInstResults(iRes.items);
-          setHolderResults(hRes.items);
           setActiveIdx(0);
         })
         .finally(() => {
@@ -381,7 +389,10 @@ export function CommandPalette({
         </div>
 
         <div className="max-h-[60vh] overflow-y-auto p-2 space-y-2.5">
-          {isSearch && loading ? (
+          {isSearch && !loading && holdersLoading && sections.length > 0 && (
+            <div className="px-3 text-[10.5px] text-[var(--fg-subtle)]">İçeren fonlar aranıyor…</div>
+          )}
+          {isSearch && (loading || (holdersLoading && sections.length === 0)) ? (
             <div className="py-10 text-center text-xs text-[var(--fg-muted)]">Aranıyor…</div>
           ) : sections.length === 0 ? (
             <div className="py-10 text-center text-xs text-[var(--fg-muted)]">

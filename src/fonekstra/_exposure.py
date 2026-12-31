@@ -62,6 +62,7 @@ _TEFAS_MACRO_TO_CLASS: dict[str, tuple[str, str, str]] = {
 }
 
 _CACHE_LOCK = threading.RLock()
+_BUILD_LOCK = threading.Lock()
 _INDEX_CACHE: tuple[float, int, dict[str, dict[str, Any]]] | None = None
 _INDEX_TTL_S = 90.0
 
@@ -302,8 +303,12 @@ def compute_fund_exposure_breakdown(
 
 
 def _load_all_fund_exposures() -> dict[str, dict[str, Any]]:
-    """Build cached exposure index across all parsed funds in DuckDB (90s TTL)."""
-    global _INDEX_CACHE
+    """Build cached exposure index across all parsed funds in DuckDB (90s TTL).
+
+    A full rebuild takes minutes on a large warehouse, so an expired index is
+    served as-is while a single background thread rebuilds it. Only the very
+    first build makes callers wait.
+    """
     ensure_instrument_schema()
     sig = 0
     try:
@@ -317,8 +322,36 @@ def _load_all_fund_exposures() -> dict[str, dict[str, Any]]:
 
     now = time.monotonic()
     with _CACHE_LOCK:
-        if _INDEX_CACHE is not None and _INDEX_CACHE[1] == sig and (now - _INDEX_CACHE[0]) < _INDEX_TTL_S:
-            return _INDEX_CACHE[2]
+        cached = _INDEX_CACHE
+    if cached is None:
+        with _BUILD_LOCK:
+            with _CACHE_LOCK:
+                cached = _INDEX_CACHE
+            return cached[2] if cached is not None else _build_exposure_index(sig)
+
+    if cached[1] != sig or (now - cached[0]) >= _INDEX_TTL_S:
+        if _BUILD_LOCK.acquire(blocking=False):
+            threading.Thread(
+                target=_refresh_exposure_index,
+                args=(sig,),
+                daemon=True,
+                name="fonekstra-exposure-index",
+            ).start()
+    return cached[2]
+
+
+def _refresh_exposure_index(sig: int) -> None:
+    """Rebuild in the background; the caller already holds ``_BUILD_LOCK``."""
+    try:
+        _build_exposure_index(sig)
+    except Exception:
+        logger.exception("Exposure index rebuild failed")
+    finally:
+        _BUILD_LOCK.release()
+
+
+def _build_exposure_index(sig: int) -> dict[str, dict[str, Any]]:
+    global _INDEX_CACHE
 
     fund_codes: list[str] = []
     try:
@@ -336,7 +369,8 @@ def _load_all_fund_exposures() -> dict[str, dict[str, Any]]:
         idx[fc] = compute_fund_exposure_breakdown(fc, max_depth=2)
 
     with _CACHE_LOCK:
-        _INDEX_CACHE = (now, sig, idx)
+        # TTL derleme bittiğinde başlar; yoksa uzun derleme doğduğu anda eskimiş olur.
+        _INDEX_CACHE = (time.monotonic(), sig, idx)
     return idx
 
 

@@ -228,6 +228,44 @@ def _get_cached_market_stats(open_funds: list[str] | None = None) -> dict[str, A
     return stats
 
 
+def _history_progress(
+    coverage: dict[str, dict[str, Any]], *, allocations: bool, tolerance_days: int
+) -> dict[str, Any]:
+    """Fon türlerinin geçmiş kapsamasını tek ilerleme değerinde birleştir."""
+    prefix = "allocations_" if allocations else ""
+    flag = "is_allocations_backfill_complete" if allocations else "is_backfill_complete"
+    span = 1
+    covered: dict[str, int] = {}
+    for fund_type, row in coverage.items():
+        first = date.fromisoformat(row["target_earliest"])
+        last = date.fromisoformat(row["target_latest"])
+        span = max(1, (last - first).days)
+        have_first = row.get(f"{prefix}earliest_date")
+        have_last = row.get(f"{prefix}latest_date")
+        days = 0
+        if have_first and have_last:
+            days = (
+                min(date.fromisoformat(have_last), last)
+                - max(date.fromisoformat(have_first), first)
+            ).days
+        days = max(0, min(span, days))
+        if row.get(flag) or (have_first and span - days <= tolerance_days):
+            days = span
+        covered[fund_type] = days
+    total = span * max(1, len(covered))
+    done = bool(covered) and all(d == span for d in covered.values())
+    completed = span if done else min(span - 1, sum(covered.values()) // max(1, len(covered)))
+    return {
+        "done": done,
+        "completed": completed,
+        "target": span,
+        "remaining": span - completed,
+        "progress_pct": 100.0 if done else math.floor(sum(covered.values()) / total * 1000) / 10,
+        "remaining_by_type": [span - d for d in covered.values()] or [span],
+        "by_type": " · ".join(f"{ft} %{d * 100 // span}" for ft, d in covered.items()),
+    }
+
+
 def get_data_sources_summary(service: FonekstraService) -> list[dict[str, Any]]:
     """Return transparent provenance metadata for every external data source."""
     sources: list[dict[str, Any]] = []
@@ -429,83 +467,30 @@ def get_telemetry_overview(
                 bench_rows += b[2]
 
     # Compute targets / completed / remaining / ETA
-    today = date.today()
     chunk_days = max(1, int(cfg.sync_bulk_chunk_days))
     tefas_interval = float(cfg.tefas_min_interval_seconds)
     kap_interval = max(1.5, float(cfg.kap_min_interval_seconds))
-    earliest_tx = r.get("earliest_tx_date")
-    # TEFAS public API serves a rolling 5-year window (~1825 days)
-    raw_target_days = (
-        max(1, (today - date.fromisoformat(earliest_tx)).days)
-        if earliest_tx
-        else max(1, int(cfg.sync_backfill_days))
-    )
-    target_days = min(raw_target_days, 1825)
-    tefas_5y_capped = raw_target_days > 1825
-
-    # 1. TEFAS prices
-    price_done_days = 0
-    if date_min and date_max:
-        h_s = date.fromisoformat(date_min)
-        h_e = date.fromisoformat(date_max)
-        price_done_days = max(0, min(target_days, (h_e - h_s).days))
-    elif r.get("history_earliest_date") and r.get("history_latest_date"):
-        h_s = date.fromisoformat(r["history_earliest_date"])
-        h_e = date.fromisoformat(r["history_latest_date"])
-        if earliest_tx:
-            h_s = max(h_s, date.fromisoformat(earliest_tx))
-        price_done_days = max(0, min(target_days, (h_e - h_s).days))
-    price_rem_days = max(0, target_days - price_done_days)
-    price_eta = (
-        round(math.ceil(price_rem_days / chunk_days) * tefas_interval, 0)
-        if price_rem_days > 0
-        else 0.0
-    )
-    price_pct = round(min(100.0, price_done_days / target_days * 100.0), 1)
     sync_phase = str(sync_st.get("current_phase") or "idle")
-    price_status = (
-        "done"
-        if price_rem_days <= 20 or r.get("is_history_complete")
-        else (
-            "running"
-            if sync_phase in ("tail_prices", "backfill_prices") or hyd["stage"] == "tail_prices"
-            else "pending"
+    sync_scope = str(sync_st.get("current_scope") or "")
+    coverage = sync_st.get("coverage") or {}
+
+    def _history_task(progress: dict[str, Any], dataset: str, tail_phase: str) -> tuple[str, float]:
+        if progress["done"]:
+            return "done", 0.0
+        requests = sum(math.ceil(d / chunk_days) for d in progress["remaining_by_type"])
+        active = sync_phase == tail_phase or (
+            sync_phase == "backfill"
+            and sync_scope.startswith((f"{dataset}:", "history_edge:"))
         )
-    )
-    if price_status == "done":
-        price_done_days = target_days
-        price_rem_days = 0
-        price_pct = 100.0
-        price_eta = 0.0
+        return ("running" if active else "pending"), round(requests * tefas_interval, 0)
+
+    # 1. TEFAS prices (fon türü bazında; tek bir türün eksiği de görünür)
+    price = _history_progress(coverage, allocations=False, tolerance_days=20)
+    price_status, price_eta = _history_task(price, "prices", "tail_prices")
 
     # 2. TEFAS allocations
-    alloc_target_days = max(1, int(cfg.sync_backfill_days))
-    alloc_done_days = 0
-    if alloc_min and alloc_max:
-        a_s = date.fromisoformat(alloc_min)
-        a_e = date.fromisoformat(alloc_max)
-        alloc_done_days = max(0, min(alloc_target_days, (a_e - a_s).days))
-    alloc_rem_days = max(0, alloc_target_days - alloc_done_days)
-    alloc_eta = (
-        round(math.ceil(alloc_rem_days / chunk_days) * tefas_interval, 0)
-        if alloc_rem_days > 0
-        else 0.0
-    )
-    alloc_pct = round(min(100.0, alloc_done_days / alloc_target_days * 100.0), 1)
-    alloc_status = (
-        "done"
-        if alloc_rem_days <= 10
-        else (
-            "running"
-            if sync_phase in ("tail_allocations", "backfill_allocations", "watchlist_allocations")
-            else "pending"
-        )
-    )
-    if alloc_status == "done":
-        alloc_done_days = alloc_target_days
-        alloc_rem_days = 0
-        alloc_pct = 100.0
-        alloc_eta = 0.0
+    alloc = _history_progress(coverage, allocations=True, tolerance_days=10)
+    alloc_status, alloc_eta = _history_task(alloc, "allocations", "tail_allocations")
 
     # 3. Open portfolio profiles ready count (shown inside unified Fon Profilleri card)
     open_cnt = int(r.get("open_funds_count") or 0)
@@ -591,21 +576,22 @@ def get_telemetry_overview(
             "source": "tefas.gov.tr",
             "target_desc": (
                 "Son 5 yıl (TEFAS resmi yayın sınırı) · tüm fonlar"
-                if tefas_5y_capped
-                else f"{earliest_tx or (today.isoformat())} → bugün · tüm fonlar"
+                if price["target"] >= 1800
+                else f"Son {price['target']} gün · tüm fonlar"
             ),
-            "completed": price_done_days,
-            "target": target_days,
-            "remaining": price_rem_days,
+            "completed": price["completed"],
+            "target": price["target"],
+            "remaining": price["remaining"],
             "unit": "gün",
-            "progress_pct": price_pct,
+            "progress_pct": price["progress_pct"],
             "eta_seconds": price_eta,
             "status": price_status,
             "detail": (
-                f"{distinct_funds} fon · {distinct_days} işlem günü · {price_rows:,} satır".replace(
+                price["by_type"]
+                if not price["done"]
+                else f"{distinct_funds} fon · {distinct_days} işlem günü · {price_rows:,} satır".replace(
                     ",", "."
                 )
-                + (" (TEFAS <5 yıl verisi sunmuyor)" if tefas_5y_capped else "")
             ),
         },
         {
@@ -613,16 +599,20 @@ def get_telemetry_overview(
             "group": "market",
             "title": "Varlık Dağılımı Geçmişi",
             "source": "tefas.gov.tr",
-            "target_desc": f"Son {alloc_target_days} günlük varlık dağılımı · tüm fonlar",
-            "completed": alloc_done_days,
-            "target": alloc_target_days,
-            "remaining": alloc_rem_days,
+            "target_desc": f"Son {alloc['target']} günlük varlık dağılımı · tüm fonlar",
+            "completed": alloc["completed"],
+            "target": alloc["target"],
+            "remaining": alloc["remaining"],
             "unit": "gün",
-            "progress_pct": alloc_pct,
+            "progress_pct": alloc["progress_pct"],
             "eta_seconds": alloc_eta,
             "status": alloc_status,
-            "detail": f"{alloc_rows:,} kayıt".replace(",", ".")
-            + (f" ({alloc_min} → {alloc_max})" if alloc_min and alloc_max else ""),
+            "detail": (
+                alloc["by_type"]
+                if not alloc["done"]
+                else f"{alloc_rows:,} kayıt".replace(",", ".")
+                + (f" ({alloc_min} → {alloc_max})" if alloc_min and alloc_max else "")
+            ),
         },
         {
             "key": "benchmarks",

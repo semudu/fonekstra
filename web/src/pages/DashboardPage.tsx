@@ -381,8 +381,8 @@ export function DashboardPage({
           )}
 
           {/* Tier 3: Balanced 2-Column Workspace */}
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-            <div className="xl:col-span-8 min-w-0">
+          <div className="space-y-5">
+            <div className="min-w-0">
               <PositionsTable
                 positions={allPositions}
                 openCount={openCount}
@@ -396,7 +396,7 @@ export function DashboardPage({
               />
             </div>
 
-            <div className="xl:col-span-4 space-y-4">
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,320px),1fr))] gap-4 items-start">
               <AllocationBarCard
                 breakdown={summary.breakdown}
                 lookthrough={scorecard?.lookthrough_exposure}

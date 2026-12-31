@@ -137,7 +137,7 @@ def build_bulk_price_lookup(
                 rows = con.execute(
                     f"""
                     SELECT fund_code, CAST(date AS VARCHAR) AS d, price
-                    FROM price_cache
+                    FROM price_adj
                     WHERE fund_code IN ({ph})
                       AND date <= CAST(? AS DATE)
                       AND price IS NOT NULL AND price > 0

@@ -11,6 +11,7 @@ import {
   pnlColorClass,
   TAX_SOURCE_LABELS,
 } from "../lib/format";
+import { PositionChart } from "./funds/PositionChart";
 
 interface LotDrawerProps {
   position: Position | null;
@@ -83,7 +84,7 @@ export function LotDrawer({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-[var(--surface)] h-full border-l border-[var(--border)] flex flex-col shadow-2xl"
+        className="w-full max-w-2xl bg-[var(--surface)] h-full border-l border-[var(--border)] flex flex-col shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between p-5 border-b border-[var(--border)]">
@@ -227,6 +228,12 @@ export function LotDrawer({
               </div>
             </div>
           )}
+
+          <PositionChart
+            fundCode={position.fund_code}
+            selectedPortfolio={selectedPortfolio}
+            privacyMode={privacyMode}
+          />
 
           {/* Open FIFO lots */}
           <div>

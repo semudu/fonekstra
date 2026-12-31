@@ -2,6 +2,33 @@
 
 Bu proje [Anlamsal Sürümleme (SemVer)](https://semver.org/lang/tr/) standardını izler.
 
+## [Unreleased]
+
+### Düzeltildi
+- Hızlı arama, "içeren fonlar" indeksi kurulurken "Aranıyor…" durumunda takılmıyor.
+- Birim pay bölünmesi yaşayan fonlarda getiri, risk ve grafikler düzeltilmiş fiyattan hesaplanıyor.
+  Sıçramalar arka planda KAP duyurusuyla doğrulanıyor: bildirim metni, PDF eki veya taranmış
+  sayfa (Windows OCR, macOS Vision, Linux'ta kuruluysa Tesseract) kurallarla okunuyor. Doğrulanamayanlardan yalnızca 10'un kuvvetiyle tam
+  örtüşen kalıp uygulanıyor, diğerleri uyarı olarak gösteriliyor.
+- Bölünme öncesi işlemler portföy hesaplarında güncel pay birimine çevriliyor; kayıtlar değişmiyor.
+- Pay kalmamış günlerdeki yer tutucu fiyatlar getiri hesaplarına girmiyor.
+- KAP'a giden tüm istekler tek kuyrukta: arka plan işleri 5 sn arayla ilerliyor, KAP bağlantıyı
+  kesince birlikte geri çekiliyor (30 sn'den en fazla 5 dk'ya).
+- `fon-mcp` 0.4.0'a geçildi: izleme listesinin KAP bildirimleri artık fon bazında çekiliyor.
+- Sol panel daraltılabiliyor; portföy tablosunda günlük getiri sütunu ve Sade/Detaylı görünüm.
+- Pozisyon panelinde ilk alıştan itibaren alım-satım işaretli, kıyaslı grafik.
+- Okunan bildirimler uygulama veritabanında saklanıyor; bildirim penceresi kapanınca görülenler okunmuş sayılıyor.
+- Veri akışı çekmecesi geçmiş çekimini fon türü bazında gösteriyor (bir tür dolu olunca hepsi %100 görünmüyor).
+- Arka plan sorguları TEFAS 5 yıl sınırına kırpılıyor; sınırdaki parçada kaybolan günler tamamlanıyor; kaynaktan eski bir aralık istendiğinde `data_status.complete` artık `false`.
+
+### Changed
+- MCP araçları yalnızca yerel veritabanından yanıt verir; canlı TEFAS/KAP çağrısı yapılmaz, eksik veri `data_status` / uyarı ile bildirilir.
+- `get_fund_price_history` uzun aralıkları seyreltir (varsayılan en fazla 120 nokta).
+- Varsayılan `sync_backfill_days` 365 → 1825.
+
+### Fixed
+- Uzun dönemli fiyat geçmişi isteklerinde zaman aşımı ve aşırı büyük yanıt.
+
 ## [0.1.0] — 2026-12-30
 
 İlk kamuya açık yerel masaüstü ve birleşik MCP sürümü.
