@@ -295,12 +295,17 @@ def _compute_deposit_try_index(start_date: str, end_date: str) -> list[tuple[str
 
 
 def _ensure_deposit_series(db: PortfolioDB, start_date: str, end_date: str) -> None:
-    """Lazily populate DEPOSIT_TRY in SQLite if missing or stale."""
+    """Lazily populate DEPOSIT_TRY in SQLite if missing or stale (without redundant rebuilds)."""
     bounds = db.benchmark_get_bounds("DEPOSIT_TRY")
-    if bounds is not None and bounds[1] >= end_date[:10] and bounds[0] <= start_date[:10]:
+    # TEFAS PPF history naturally starts ~5 years back; once latest date covers end_date
+    # (or today's latest business day), no need to recompute on every >5Y query.
+    if bounds is not None and bounds[1] >= end_date[:10]:
         return
     pts = _compute_deposit_try_index("2020-01-01", end_date[:10])
     if pts:
+        # Skip unnecessary SQLite replace if DuckDB produced the exact same date bounds
+        if bounds is not None and bounds[0] == pts[0][0] and bounds[1] == pts[-1][0]:
+            return
         db.benchmark_replace_series("DEPOSIT_TRY", pts, source="tefas_ppf_median")
 
 
@@ -435,12 +440,20 @@ def compare_vs_benchmarks(
     for key in ("CPI_TR", "DEPOSIT_TRY", "USD_TRY", "EUR_TRY", "GOLD_TRY", "BIST100"):
         s_pt = db.benchmark_get_on_or_before(key, start_date)
         e_pt = db.benchmark_get_on_or_before(key, end_date)
+        partial = False
+        if s_pt is None and e_pt is not None:
+            # Benchmark starts after start_date (e.g. DEPOSIT_TRY 5Y TEFAS cap on a 6Y "ALL" range)
+            rng = db.benchmark_get_range(key, start_date, end_date)
+            if len(rng) >= 2:
+                s_pt = rng[0]
+                partial = True
         if s_pt is None or e_pt is None or s_pt[1] <= 0:
             benchmarks[key] = {"available": False, "return_pct": None}
             continue
         b_ret = (e_pt[1] / s_pt[1] - 1.0) * 100.0
         benchmarks[key] = {
             "available": True,
+            "partial": partial,
             "start_date": s_pt[0],
             "start_value": round(s_pt[1], 4),
             "end_date": e_pt[0],
@@ -482,13 +495,26 @@ def get_normalized_benchmark_series(
     _ensure_deposit_series(db, s_date, e_date)
     out: dict[str, list[dict[str, Any]]] = {}
     for key in ("CPI_TR", "DEPOSIT_TRY", "USD_TRY", "EUR_TRY", "GOLD_TRY", "BIST100"):
+        range_pts = db.benchmark_get_range(key, s_date, e_date)
         anchor = db.benchmark_get_on_or_before(key, s_date)
-        if anchor is None or anchor[1] <= 0:
+        if anchor is None:
+            # Benchmark starts later than s_date (e.g. DEPOSIT_TRY 5Y window on 6Y "ALL" range):
+            # anchor cleanly at its earliest available point inside [s_date, e_date].
+            if len(range_pts) < 2 or range_pts[0][1] <= 0:
+                out[key] = []
+                continue
+            base_val = range_pts[0][1]
+            out[key] = [
+                {"date": ds, "index": round(val / base_val * 100.0, 4), "raw": round(val, 4)}
+                for ds, val in range_pts
+            ]
+            continue
+        if anchor[1] <= 0:
             out[key] = []
             continue
         base_val = anchor[1]
         curve: list[dict[str, Any]] = [{"date": s_date, "index": 100.0, "raw": round(base_val, 4)}]
-        for ds, val in db.benchmark_get_range(key, s_date, e_date):
+        for ds, val in range_pts:
             if ds == s_date:
                 curve[0] = {
                     "date": ds,
