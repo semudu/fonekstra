@@ -6,6 +6,8 @@ Bu proje [Anlamsal Sürümleme (SemVer)](https://semver.org/lang/tr/) standardı
 
 ### Düzeltildi
 - Fon detayında eski bir portföy raporu seçilince sektör, ülke ve tür yoğunlaşması da o rapora göre güncelleniyor.
+- Okunan KAP bildirimleri yeniden "yeni" görünmüyor: sonradan inen eski bildirimler okunmuş sayılıyor.
+- Fon detayında son KAP bildirimleri portföy içeriğinin altında.
 - Hızlı arama, "içeren fonlar" indeksi kurulurken "Aranıyor…" durumunda takılmıyor.
 - Birim pay bölünmesi yaşayan fonlarda getiri, risk ve grafikler düzeltilmiş fiyattan hesaplanıyor.
   Sıçramalar arka planda KAP duyurusuyla doğrulanıyor: bildirim metni, PDF eki veya taranmış

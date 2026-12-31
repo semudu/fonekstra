@@ -145,7 +145,11 @@ export function NotificationsPopover({
   useEffect(() => {
     if (open) {
       if (tab === "important") {
-        shownRef.current = [...new Set([...shownRef.current, ...filteredItems.map((it) => it.id)])];
+        const ids = filteredItems.map((it) => it.id);
+        shownRef.current = [...new Set([...shownRef.current, ...ids])];
+        // Hemen kaydet: pencere açıkken uygulama kapansa da okunmuş kalsın.
+        const fresh = ids.filter((id) => !seenIds.has(id));
+        if (fresh.length > 0) void api.markAlertsSeen(fresh).catch(() => {});
       }
       return;
     }

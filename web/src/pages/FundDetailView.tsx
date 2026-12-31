@@ -1093,6 +1093,21 @@ export function FundDetailView({
         </div>
       </div>
 
+      {/* Grouped KAP Holdings + Exposure Breakdown + MoM History */}
+      <FundHoldingsSection
+        reports={holdingsHistory}
+        fallbackReport={holdingsFallback}
+        exposureBreakdown={detail.exposure_breakdown}
+        dark={dark}
+        loadingSync={loadingHoldings}
+        resolvingNames={resolvingInstruments}
+        onFetchLatest={() => void loadHoldingsLive()}
+        onSyncHistory={(months) => void syncHoldingsHistory(months)}
+        onResolveInstruments={() => void resolveFundInstruments()}
+        onSelectInstrument={onSelectInstrument}
+        onSelectFund={onSelectFund}
+      />
+
       {/* Recent Important KAP Disclosures */}
       {(() => {
         const importantCount = disclosures.filter((d) => d.is_important).length;
@@ -1204,21 +1219,6 @@ export function FundDetailView({
           </div>
         );
       })()}
-
-      {/* Grouped KAP Holdings + Exposure Breakdown + MoM History */}
-      <FundHoldingsSection
-        reports={holdingsHistory}
-        fallbackReport={holdingsFallback}
-        exposureBreakdown={detail.exposure_breakdown}
-        dark={dark}
-        loadingSync={loadingHoldings}
-        resolvingNames={resolvingInstruments}
-        onFetchLatest={() => void loadHoldingsLive()}
-        onSyncHistory={(months) => void syncHoldingsHistory(months)}
-        onResolveInstruments={() => void resolveFundInstruments()}
-        onSelectInstrument={onSelectInstrument}
-        onSelectFund={onSelectFund}
-      />
 
       {/* User's trades in this fund */}
       {detail.user_transactions.length > 0 && (

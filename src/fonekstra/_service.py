@@ -30,6 +30,21 @@ from fonekstra.services import market_queries, valuation
 logger = logging.getLogger(__name__)
 
 
+def _disclosure_no(alert_id: str) -> int:
+    kind, _, number = alert_id.partition(":")
+    return int(number) if kind == "disc" and number.isdigit() else 0
+
+
+def _with_older_as_seen(seen: list[str], items: list[dict[str, Any]]) -> list[str]:
+    """Okunan en yeni bildirimden eskiler, yerele sonradan inseler de yeni sayılmaz.
+
+    KAP bildirim numaraları yayın sırasıyla artar.
+    """
+    newest = max(map(_disclosure_no, seen), default=0)
+    older = [i["id"] for i in items if 0 < _disclosure_no(str(i["id"])) < newest]
+    return list(dict.fromkeys([*seen, *older]))
+
+
 class FonekstraService:
     """Core orchestrator owning personal SQLite storage and embedded ``fon-mcp`` engine."""
 
@@ -558,7 +573,9 @@ class FonekstraService:
         res = valuation.get_portfolio_alerts(
             self, portfolio, days_back=days_back, fetch_live=fetch_live
         )
-        res["seen_ids"] = self.portfolio_db.get_seen_alerts()
+        res["seen_ids"] = _with_older_as_seen(
+            self.portfolio_db.get_seen_alerts(), res.get("recent_important") or []
+        )
         return res
 
     def mark_alerts_seen(self, ids: list[str]) -> list[str]:
